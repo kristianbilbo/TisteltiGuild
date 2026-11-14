@@ -142,14 +142,14 @@ scanlua.execute('''
 frames[1].scripts.OnEvent(nil,'TRADE_SKILL_SHOW')
 local db=ui.guildState()
 assert(db.recipes['Ana-Azul:1'].learned==true)
-assert(db.recipes['Ana-Azul:2'].learned==false)
+assert(db.recipes['Ana-Azul:2'].learned==false and db.recipes['Ana-Azul:2'].bookOrder==2)
 assert(db.recipes['Ana-Azul:1'].reagents[100]==2)
 local recipients=ui.materialRecipients(db,100)
 assert(#recipients==1 and recipients[1].known==1 and recipients[1].future==1)
 local r=db.recipes['Ana-Azul:2']
 local payload=r.name..'\\t'..r.prof..'\\t'..r.mats..'\\t'..ui.packMaterialRecipe(r)
 frames[1].scripts.OnEvent(nil,'CHAT_MSG_ADDON','TisteltiRec2','22 1 1 '..payload,'GUILD','Bea-Verde')
-assert(db.recipes['Bea-Verde:22'].learned==false and db.recipes['Bea-Verde:22'].reagents[100]==2)
+assert(db.recipes['Bea-Verde:22'].bookOrder==2 and db.recipes['Bea-Verde:22'].learned==false and db.recipes['Bea-Verde:22'].reagents[100]==2)
 frames[1].scripts.OnEvent(nil,'CHAT_MSG_ADDON','TisteltiRec1','23 1 1 Antigua\\tHerrería\\t2 × Material 100','GUILD','Carlos-Rojo')
 assert(db.recipes['Carlos-Rojo:23'].mats=='2 × Material 100')
 assert(#ui.materialRecipients(db,100)==3,'sincronización moderna y antigua')
@@ -180,21 +180,31 @@ function date() return '08/11' end
 C_Container={GetContainerNumSlots=function(b) return b==0 and 1 or 0 end,
  GetContainerItemInfo=function() return {itemID=100,stackCount=4} end}
 local parent=frame()
-local function refresh() ui.materials(parent,ui.guildState(),refresh) end
+local settings=false
+local function refresh() ui.materials(parent,ui.guildState(),refresh,settings) end
 refresh()
 ui.hideMaterials()
 refresh()
-local star,engineering,reset
+settings=true refresh()
+local star,engineering,reset,neon
 for _,f in ipairs(frames) do
  if f.star and f.text.text:find('Bea',1,true) then star=f.star end
  if f.name and f.name.text:find('Ingeniería',1,true) then engineering=f end
+ if f.text=='Bordes de oficio: sí' then neon=f end
  if f.text=='Restablecer colores' then reset=f end
  if type(f.text)=='string' then
   assert(not f.text:find('Orden:',1,true) and not f.text:find('El neón marca',1,true),'sin explicaciones repetidas')
  end
 end
 assert(star and engineering and reset,'controles de favoritos y colores')
+assert(neon and neon.shown and not star.star,'ajustes del reparto')
+neon.scripts.OnClick()
+assert(ui.guildState().materialBorders==false and neon.text=='Bordes de oficio: no')
+neon.scripts.OnClick()
+settings=false refresh()
+assert(not neon.shown and not engineering.shown)
 star.scripts.OnClick()
+settings=true refresh()
 assert(ui.materialRecipients(ui.guildState(),100)[1].who=='Bea-Verde','estrella cambia la prioridad')
 local picker={Hide=function() end,GetColorRGB=function() return .1,.2,.3 end}
 function picker:SetupColorPickerAndShow(info) self.info=info end

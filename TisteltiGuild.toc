@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: TisteltiGuild
 ## Notes: Grupo, profesiones, encargos, equipo y diario de aventuras.
-## Version: 0.10.5.1-beta
+## Version: 0.11.0-beta
 ## SavedVariables: TisteltiGuildDB
 ## SavedVariablesPerCharacter: TisteltiJourneyDB
 ## OptionalDeps: DiarioGuild, Auctionator
@@ -9,9 +9,13 @@
 Tema.lua
 Migracion.lua
 Diario.lua
+Calculadora.lua
+NivelesRecetas.lua
 Profesiones.lua
 Banco.lua
+CatalogoBotin.lua
 Equipo.lua
+Participacion.lua
 Gestion.lua
 Materiales.lua
 ConsejoMateriales.lua

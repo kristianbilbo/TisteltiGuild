@@ -12,6 +12,7 @@ local function sorted(set)
 end
 
 local function list(parent,x,width)
+    ui.guildSurface(parent,x-3,-29,width+6,328,.58)
     local sc=CreateFrame("ScrollFrame",nil,parent,"UIPanelScrollFrameTemplate")
     sc:SetPoint("TOPLEFT",x,-33)
     sc:SetSize(width,320)
@@ -43,10 +44,10 @@ end
 function ui.hideCraft()
     if panel then panel:Hide() end
 end
-function ui.craft(parent,db,selfName,search,refresh,order)
-    local learned={}
-    for key,r in pairs(db.recipes) do if r.learned~=false then learned[key]=r end end
-    db={recipes=learned,members=db.members}
+function ui.craft(parent,db,selfName,search,refresh,order,calculator)
+    local catalog={}
+    for key,r in pairs(db.recipes) do if ui.hasProfession(r) then catalog[key]=r end end
+    db={recipes=catalog,members=db.members}
     if not panel then
         panel=CreateFrame("Frame",nil,parent)
         panel:SetPoint("TOPLEFT",14,-106)
@@ -105,35 +106,65 @@ function ui.craft(parent,db,selfName,search,refresh,order)
     end
     finish(panel.prof,#profs)
     for key,r in pairs(db.recipes) do
-        if r.prof==profession then
+        if r.prof==profession and (not selected or r.who==selected) then
             local item=items[r.name] or {who={},mats=""}
             local id=tonumber(key:match(":(%d+)$"))
-            if id and not item.icon then
-                local ok,spec=pcall(C_TradeSkillUI.GetRecipeSchematic,id,false)
-                local output=ok and spec and spec.outputItemID
-                item.icon=(output and C_Item.GetItemIconByID(output)) or (C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id))
+            if not item.icon then
+                item.icon=(r.outputID and C_Item.GetItemIconByID(r.outputID)) or
+                    (id and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id))
             end
             items[r.name]=item
-            item.who[r.who]=true
-            if #r.mats>#item.mats then item.mats=r.mats end
+            if r.learned~=false then item.who[r.who]=true end
+            item.id=item.id or id
+            item.order=math.min(item.order or math.huge,r.bookOrder or math.huge)
+            item.skill=item.skill or r.requiredSkill or (ui.recipeSkills and ui.recipeSkills[id])
+            if not item.record or #r.mats>#item.mats or (#r.mats==#item.mats and r.reagents and not item.record.reagents) then
+                item.mats,item.record=r.mats,r
+            end
         end
     end
     local visible={}
     for name,item in pairs(items) do
         local haystack=name.." "..item.mats.." "..table.concat(sorted(item.who)," ")
-        if (not selected or item.who[selected]) and haystack:lower():find(search,1,true) then visible[name]=true end
+        if haystack:lower():find(search,1,true) then visible[name]=true end
     end
     local recipes=sorted(visible)
+    table.sort(recipes,function(a,b)
+        local x,y=items[a],items[b]
+        local learnedX,learnedY=next(x.who)~=nil,next(y.who)~=nil
+        if learnedX~=learnedY then return learnedX end
+        local ax,by=x.skill or -1,y.skill or -1
+        if ax~=by then return ax>by end
+        if x.order~=y.order then return x.order<y.order end
+        return a<b
+    end)
     if not chosen or not visible[chosen] then chosen=recipes[1] end
     if query~=search then panel.rec.scroll:SetVerticalScroll(0) query=search end
     for i,n in ipairs(recipes) do
         local name=n
-        entry(panel.rec,i,icon(items[n].icon)..n,true,n==chosen,function() chosen=name refresh() end)
+        entry(panel.rec,i,icon(items[n].icon)..(items[n].skill and ("["..items[n].skill.."] ") or "")..n..(next(items[n].who) and "" or " · Por aprender"),true,n==chosen,function() chosen=name refresh() end)
     end
     finish(panel.rec,#recipes)
     local item=items[chosen]
+    local costs=item and ui.quoteRecipe(item.record,item.id) or {}
+    ui.hideCostEditor()
+    panel.text:SetShown(not calculator)
+    if calculator then
+        finish(panel.detail,0)
+        ui.showCostEditor(panel.detail,(profession or "").."/"..(chosen or ""),costs)
+        return
+    end
+    local total,_,_,partial=ui.recipeTotals(costs,1,{})
     local makers=item and sorted(item.who) or {}
-    local detail=item and (icon(item.icon).."|cffffd26a"..chosen.."|r\n\nMateriales\n"..(item.mats~="" and item.mats or "Sin componentes registrados").."\n\nEncargar a") or "Sin recetas registradas."
+    local lines={}
+    for _,m in ipairs(costs) do
+        local amount=m.price and not m.unknownQty and ui.materialMoney(m.price*m.qty)
+        lines[#lines+1]=(m.unknownQty and "?" or m.qty).." × "..m.name.."\n  "..(m.price and
+            (ui.materialMoney(m.price).."/u · "..m.source..(amount and " · "..amount or "")) or (m.help or "Precio pendiente"))
+    end
+    local detail=item and (icon(item.icon).."|cffffd26a"..chosen.."|r\n\n"..table.concat(lines,"\n\n")..
+        "\n\nTotal · 1 fabricación   "..(partial and "Pendiente de cotizar" or ui.materialMoney(total))..
+        "\n\n"..(#makers>0 and "Añadir al carrito con este artesano" or "Por aprender · sin artesano registrado")) or "Sin recetas registradas."
     if panel.text:GetText()~=detail then
         panel.text:SetText(detail)
         panel.detail.scroll:SetVerticalScroll(0)
@@ -146,7 +177,7 @@ function ui.craft(parent,db,selfName,search,refresh,order)
         if not seen[label] then
             seen[label]=true
             count=count+1
-            entry(panel.detail,count,label,true,false,function() order(chosen,target) end)
+            entry(panel.detail,count,label,true,false,function() order(chosen,target,item.record,item.id) end)
             local b=panel.detail.buttons[count]
             b:ClearAllPoints()
             b:SetPoint("TOPLEFT",0,-top-(count-1)*26)

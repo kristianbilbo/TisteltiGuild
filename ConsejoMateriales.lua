@@ -8,9 +8,16 @@ local function call(fn,...)
     return unpack(values,2,values.n)
 end
 local function money(value)
-    value=math.floor(value or 0)
-    if GetCoinTextureString then return GetCoinTextureString(value) end
-    return ("%do %dp %dc"):format(math.floor(value/10000),math.floor(value/100)%100,value%100)
+    value=math.max(0,math.floor(value or 0))
+    local parts={}
+    local function coin(n,kind)
+        parts[#parts+1]=n.." |TInterface\\MoneyFrame\\UI-"..kind.."Icon:12:12|t"
+    end
+    local gold,silver,copper=math.floor(value/10000),math.floor(value/100)%100,value%100
+    if gold>0 then coin(gold,"Gold") end
+    if silver>0 then coin(silver,"Silver") end
+    if copper>0 or #parts==0 then coin(copper,"Copper") end
+    return table.concat(parts,"  ")
 end
 ui.materialMoney=money
 function ui.materialSaleContext(bag,slot)

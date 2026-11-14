@@ -11,7 +11,7 @@ local colors={
 local byName={}
 for id,c in pairs(colors) do byName[c[4]]=id end
 byName.Costura=197
-local professionOrder={171,333,164,202,165,197,185,129,186,755,773}
+local professionOrder={171,333,164,202,165,197,185,129,186}
 local professionIcons={
     [171]="Trade_Alchemy",[333]="Trade_Engraving",[164]="Trade_BlackSmithing",
     [202]="Trade_Engineering",[165]="Trade_LeatherWorking",[197]="Trade_Tailoring",
@@ -40,12 +40,17 @@ function ui.packMaterialRecipe(r)
     table.sort(ids)
     local parts={}
     for _,id in ipairs(ids) do parts[#parts+1]=id.."="..r.reagents[id] end
+    -- Los clientes anteriores ignoran los pares con ID cero.
+    if r.bookOrder then parts[#parts+1]="0="..r.bookOrder end
+    if r.requiredSkill then parts[#parts+1]="00="..r.requiredSkill end
     return table.concat({r.learned==false and "0" or "1",r.professionID or 0,r.rank or 0,r.seen or time(),table.concat(parts,",")},";")
 end
 function ui.unpackMaterialRecipe(r,meta)
     local learned,p,rank,seen,items=meta:match("^([01]);(%d+);(%d+);(%d+);([%d,=]*)$")
     if not learned then return end
     r.learned=learned=="1" r.professionID=tonumber(p) r.rank=tonumber(rank) r.seen=tonumber(seen)
+    r.bookOrder=tonumber((","..items):match(",0=(%d+)"))
+    r.requiredSkill=tonumber((","..items):match(",00=(%d+)"))
     r.reagents={}
     for id,qty in items:gmatch("(%d+)=(%d+)") do
         id,qty=tonumber(id),tonumber(qty)
@@ -67,6 +72,7 @@ local function index(db)
     if cache and cacheDB==db then return cache end
     cache,cacheDB,legacyNames={},db,{}
     for key,r in pairs(db.recipes or {}) do
+        if not ui.hasProfession or ui.hasProfession(r) then
         local reagents=r.reagents or {}
         -- Compatibilidad con registros antiguos: sólo nombres completos o #ID.
         if not r.reagents then
@@ -87,6 +93,7 @@ local function index(db)
                 cache[id]=cache[id] or {}
                 cache[id][#cache[id]+1]={recipe=r,key=key,profession=profession(r)}
             end
+        end
         end
     end
     return cache
@@ -259,6 +266,17 @@ local function renderRecipients(db,id,refresh,context)
         row:Show() top=top+height+12
     end
     for i=#entries+1,#panel.recipients do panel.recipients[i]:Hide() end
+    panel.detail:SetHeight(top)
+end
+local function renderSettings(db,refresh)
+    local top=45
+    panel.neon:SetPoint("TOPLEFT",4,0)
+    panel.neon:SetText(db.materialBorders==false and "Bordes de oficio: no" or "Bordes de oficio: sí")
+    panel.neon:SetScript("OnClick",function()
+        db.materialBorders=db.materialBorders==false
+        dirty=true
+        refresh()
+    end)
     panel.legendTitle:ClearAllPoints() panel.legendTitle:SetPoint("TOPLEFT",4,-top)
     panel.legendTitle:SetText("Profesiones · Colores")
     top=top+26
@@ -303,10 +321,12 @@ local function renderRecipients(db,id,refresh,context)
     panel.auctionMultiple:ClearAllPoints() panel.auctionMultiple:SetPoint("TOPLEFT",256,-top)
     panel.auctionMultiple:SetText("Sobre vendedor: ×"..(db.materialAuctionMultiple or 5))
     panel.auctionMultiple:SetScript("OnClick",function() cycle("materialAuctionMultiple",{2,5,10,20}) end)
+    panel.auctionMinimum:SetEnabled(db.materialAuctionAlerts~=false)
+    panel.auctionMultiple:SetEnabled(db.materialAuctionAlerts~=false)
     panel.detail:SetHeight(top+38)
 end
 function ui.hideMaterials() if panel then panel:Hide() end end
-function ui.materials(parent,db,refresh)
+function ui.materials(parent,db,refresh,settings)
     if not panel then
         panel=CreateFrame("Frame",nil,parent)
         panel:SetPoint("TOPLEFT",24,-112) panel:SetSize(885,425)
@@ -321,6 +341,7 @@ function ui.materials(parent,db,refresh)
         panel.text=panel.detail:CreateFontString(nil,"OVERLAY","GameFontHighlight")
         panel.text:SetPoint("TOPLEFT",4,-4) panel.text:SetWidth(505) panel.text:SetJustifyH("LEFT")
         panel.buttons={} panel.recipients={} panel.legend={}
+        panel.neon=ui.button(panel.detail) panel.neon:SetSize(230,28)
         panel.legendTitle=panel.detail:CreateFontString(nil,"OVERLAY","GameFontNormal")
         panel.reset=ui.button(panel.detail) panel.reset:SetSize(190,26) panel.reset:SetText("Restablecer colores")
         panel.auctionToggle=ui.button(panel.detail) panel.auctionToggle:SetSize(244,26)
@@ -349,13 +370,35 @@ function ui.materials(parent,db,refresh)
         b.itemID=id
         b.context=item.context
         b:SetText("|T"..(item.icon or 134400)..":20|t "..itemName(id).." ×"..item.count)
-        b:SetBackdropBorderColor(chosen==id and 1 or .4,.65,.25,1)
+        local profession
+        if db.materialBorders~=false and not (item.context and item.context.quest) then
+            profession=ui.materialPrimaryProfession(db,id)
+        end
+        if chosen==id then b:SetBackdropBorderColor(1,.76,.30,1)
+        elseif profession then
+            local c=color(profession,db)
+            b:SetBackdropBorderColor(c[1],c[2],c[3],.85)
+        else b:SetBackdropBorderColor(.26,.32,.38,.8) end
+        b:SetEnabled(not settings)
         b:SetScript("OnClick",function() chosen=id panel.right:SetVerticalScroll(0) refresh() end)
         b:Show()
     end
     for i=#list+1,#panel.buttons do panel.buttons[i]:Hide() end
     panel.items:SetHeight(math.max(1,#list*33))
-    renderRecipients(db,chosen,refresh,chosen and items[chosen] and items[chosen].context)
+    settings=not not settings
+    if panel.settings~=settings then panel.right:SetVerticalScroll(0) panel.settings=settings end
+    for _,widget in ipairs({panel.legendTitle,panel.neon,panel.reset,panel.auctionToggle,panel.auctionMinimum,panel.auctionMultiple}) do
+        if settings then widget:Show() else widget:Hide() end
+    end
+    if settings then
+        panel.text:Hide()
+        for _,row in ipairs(panel.recipients) do row:Hide() end
+        renderSettings(db,refresh)
+    else
+        for _,row in ipairs(panel.legend) do row:Hide() end
+        panel.text:Show()
+        renderRecipients(db,chosen,refresh,chosen and items[chosen] and items[chosen].context)
+    end
 end
 
 -- Capas propias: no modifican las texturas de calidad ni la marca de misión.
@@ -396,7 +439,7 @@ function ui.materialBorder(button,id,quest,context)
     if ui.materialAuctionGlow then ui.materialAuctionGlow(button,id,db,quest,context) end
 end
 function ui.professionSampleBorder(button,id,db)
-    drawNeon(button,{id},db)
+    drawNeon(button,db.materialBorders~=false and {id} or {},db)
 end
 local hooked=setmetatable({},{__mode="k"})
 local function updateBags()

@@ -1,3 +1,10 @@
+# TisteltiGuild 0.11.0-beta
+
+- Profesiones muestra el catálogo del oficio, el nivel u orden del libro y los artesanos que conocen cada receta.
+- La calculadora abre con una fabricación. Recetas y calculadora desglosan el precio unitario, el importe por material y el total. Los precios se estiman con los datos del vendedor, Auctionator y la hermandad.
+- PvP incluye dos clasificaciones por temporada. Una cuenta campos jugados y la otra las bajas honorables observadas en el mundo abierto.
+- Nuevo panel de hermandad con perfiles, equipo, objetivos de botín, carrito de encargos y ajustes de contraste.
+
 Corrección de empaquetado 0.10.5.1-beta: TOC, Lua y Media en la raíz del repositorio para el empaquetador de CurseForge. Sin cambios funcionales.
 
 # TisteltiGuild 0.10.5-beta

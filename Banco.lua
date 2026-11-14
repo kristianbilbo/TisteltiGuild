@@ -8,6 +8,8 @@ function ui.bank(parent,personal,guild,refresh)
         panel=CreateFrame("Frame",nil,parent)
         panel:SetPoint("TOPLEFT",24,-110)
         panel:SetSize(890,420)
+        ui.guildSurface(panel,-4,4,188,396,.56)
+        ui.guildSurface(panel,192,4,671,396,.48)
         panel.tabs,panel.cells={},{}
         panel.scroll=CreateFrame("ScrollFrame",nil,panel,"UIPanelScrollFrameTemplate")
         panel.scroll:SetPoint("TOPLEFT",195,0)
@@ -32,6 +34,15 @@ function ui.bank(parent,personal,guild,refresh)
     end
     collect(personal and personal.tabs,"Personal")
     collect(guild,"Hermandad")
+    local all={slots={},size=0,t=0}
+    for _,page in ipairs(pages) do
+        all.t=math.max(all.t,page.data.t or 0)
+        for slot=1,page.data.size or 0 do
+            local item=(page.data.slots or {})[slot]
+            if item then all.size=all.size+1 all.slots[all.size]=item end
+        end
+    end
+    table.insert(pages,1,{key="all",label="Mostrar todo",data=all})
     local chosen
     for _,p in ipairs(pages) do if p.key==selected then chosen=p end end
     chosen=chosen or pages[1]
@@ -40,8 +51,8 @@ function ui.bank(parent,personal,guild,refresh)
         local b=panel.tabs[i]
         if not b then
             b=ui.button(panel)
-            b:SetSize(180,28)
-            b:SetPoint("TOPLEFT",0,-(i-1)*32)
+            b:SetSize(180,22)
+            b:SetPoint("TOPLEFT",0,-(i-1)*24)
             panel.tabs[i]=b
         end
         local key=p.key
@@ -88,5 +99,5 @@ function ui.bank(parent,personal,guild,refresh)
     end
     for i=count+1,#panel.cells do panel.cells[i]:Hide() end
     panel.canvas:SetHeight(math.max(1,math.ceil(count/14)*46))
-    panel.note:SetText(count>0 and ("Última lectura · "..date("%d/%m %H:%M",data.t).." · "..count.." casillas") or "Abre el banco para registrar la posición de los objetos y los huecos libres.")
+    panel.note:SetText(selected=="all" and (count.." casillas ocupadas · Banco personal y de hermandad registrados") or count>0 and ("Última lectura · "..date("%d/%m %H:%M",data.t).." · "..count.." casillas") or "Abre el banco para registrar la posición de los objetos y los huecos libres.")
 end

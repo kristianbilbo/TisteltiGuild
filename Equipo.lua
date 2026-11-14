@@ -1,5 +1,6 @@
 local _,ui=...
 local cards={}
+local expanded={}
 local portraits={}
 local portraitStorage=CreateFrame("Frame")
 portraitStorage:Hide()
@@ -67,7 +68,7 @@ end
 local function createCard(parent)
     local card=CreateFrame("Frame",nil,parent,"BackdropTemplate")
     panel(card)
-    card.header=CreateFrame("Frame",nil,card,"BackdropTemplate")
+    card.header=CreateFrame("Button",nil,card,"BackdropTemplate")
     card.header:SetPoint("TOPLEFT",8,-8)
     card.header:SetPoint("TOPRIGHT",-8,-8)
     card.header:SetHeight(64)
@@ -132,7 +133,7 @@ function ui.hideGear()
         card:Hide()
     end
 end
-function ui.gear(parent,db,key)
+function ui.gear(parent,db,key,selected,refresh)
     ui.hideGear()
     local people={}
     local function unit(token)
@@ -147,7 +148,10 @@ function ui.gear(parent,db,key)
     unit("focus")
     local raid=IsInRaid()
     for i=1,(raid and GetNumGroupMembers() or GetNumSubgroupMembers()) do unit((raid and "raid" or "party")..i) end
-    for who,gear in pairs(db.gear or {}) do people[#people+1]={who=who,gear=gear} end
+    for who,gear in pairs(db.gear or {}) do if not selected or who==selected then people[#people+1]={who=who,gear=gear} end end
+    for who in pairs(db.roster or {}) do
+        if not (db.gear or {})[who] and (not selected or who==selected) then people[#people+1]={who=who,gear="",pending=true} end
+    end
     table.sort(people,function(a,b) return a.who<b.who end)
     local width=(parent:GetWidth()-16)/2
     local top=0
@@ -158,14 +162,22 @@ function ui.gear(parent,db,key)
         for slot,id in person.gear:gmatch("(%d+)=(%d+)") do entries[#entries+1]={slot=tonumber(slot),id=tonumber(id)} end
         table.sort(entries,function(a,b) return a.slot<b.slot end)
         card:SetWidth(width)
-        card:SetHeight(92+math.max(1,#entries)*38)
+        local who=person.who
+        local open=expanded[who]
+        card:SetHeight(open and (92+#entries*38) or 80)
+        card.header:SetScript("OnClick",function() expanded[who]=not expanded[who] refresh() end)
         card:ClearAllPoints()
         card:SetPoint("TOPLEFT",((i-1)%2)*(width+16),-top)
         -- El guion separa el apellido en Forever; conservarlo en la placa.
         local first,last=person.who:match("^([^-]+)%-(.+)$")
         card.name:SetText(first and (last==GetNormalizedRealmName() and first or first.." "..last) or person.who)
         paintPortrait(card,db,key(person.who))
-        card.detail:SetText(#entries.." piezas registradas")
+        local class=(db.classes or {})[who]
+        local color=class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+        card.header:SetBackdropColor(color and color.r*.27 or .03,color and color.g*.27 or .05,color and color.b*.27 or .08,.92)
+        card:SetBackdropBorderColor(color and color.r or .64,color and color.g or .49,color and color.b or .25,.72)
+        card.name:SetTextColor(color and color.r or 1,color and color.g or .85,color and color.b or .6)
+        card.detail:SetText(person.pending and "Equipo pendiente de compartir" or (class and ((LOCALIZED_CLASS_NAMES_MALE or {})[class] or class).." · " or "")..#entries.." piezas · "..(open and "Ocultar" or "Desplegar"))
         for j,entry in ipairs(entries) do
             local row=itemRow(card,j,width)
             row.itemID=entry.id
@@ -173,7 +185,7 @@ function ui.gear(parent,db,key)
             row.slot:SetText(SLOT_NAMES[entry.slot] or ("Casilla "..entry.slot))
             local name,link=C_Item.GetItemInfo(entry.id)
             row.name:SetText(link or name or ("Objeto #"..entry.id))
-            row:Show()
+            row:SetShown(not not open)
         end
         for j=#entries+1,#card.items do card.items[j]:Hide() end
         card:Show()
@@ -185,4 +197,163 @@ function ui.gear(parent,db,key)
     for i=#people+1,#cards do cards[i]:Hide() end
     parent:SetHeight(math.max(1,top))
     return #people>0
+end
+
+-- Catálogo opcional del diario de Forever. Se consulta sólo al pulsar Intro.
+function ui.findGuildLoot(query)
+    local journal=ForeverDungeonJournal_NS
+    local results,seen={},{}
+    if not journal or not journal.DB or #query<2 then return results end
+    query=query:lower()
+    for _,zone in ipairs(journal.ORDER or {}) do
+        local dungeon=journal.DB[zone]
+        for _,boss in ipairs(dungeon and dungeon.bosses or {}) do
+            if not boss.recipeTab then
+                local place=(journal.LocalizeDungeonName and journal.LocalizeDungeonName(zone)) or zone
+                local enemy=(journal.LocalizeBossName and journal.LocalizeBossName(boss.name)) or boss.name or ""
+                for _,item in ipairs(boss.loot or {}) do
+                    local id=tonumber(item[1])
+                    if id and not seen[id] then
+                        local name=(C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or item[2] or ""
+                        local haystack=table.concat({name,item[2] or "",place,enemy,tostring(id)}," "):lower()
+                        if haystack:find(query,1,true) then
+                            results[#results+1]={id=id,name=name,source=place.." · "..enemy}
+                            seen[id]=true
+                            if #results==20 then return results end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return results
+end
+
+-- Filtra el catálogo del rango de la mazmorra por requisitos del objeto y
+-- competencia actual del personaje antes de ofrecer la pieza como objetivo.
+local armorLimit={MAGE=1,PRIEST=1,WARLOCK=1,ROGUE=2,DRUID=2,HUNTER=3,SHAMAN=3,WARRIOR=4,PALADIN=4}
+local slotIndex={INVTYPE_HEAD={1},INVTYPE_NECK={2},INVTYPE_SHOULDER={3},INVTYPE_CLOAK={15},
+    INVTYPE_CHEST={5},INVTYPE_ROBE={5},INVTYPE_WRIST={9},INVTYPE_HAND={10},INVTYPE_WAIST={6},
+    INVTYPE_LEGS={7},INVTYPE_FEET={8},INVTYPE_FINGER={11,12},INVTYPE_TRINKET={13,14},
+    INVTYPE_2HWEAPON={16},INVTYPE_WEAPON={16},INVTYPE_WEAPONMAINHAND={16},INVTYPE_WEAPONOFFHAND={17},
+    INVTYPE_SHIELD={17},INVTYPE_HOLDABLE={17},INVTYPE_RANGED={18},INVTYPE_RANGEDRIGHT={18}}
+local primaryStat={MAGE="INTELLECT",WARLOCK="INTELLECT",PRIEST="INTELLECT",HUNTER="AGILITY",
+    ROGUE="AGILITY",WARRIOR="STRENGTH",PALADIN="STRENGTH"}
+local recipeOutputs={}
+local function outputItem(key,r)
+    if r.outputID then return r.outputID end
+    local spell=tonumber(tostring(key):match(":(%d+)$"))
+    if spell and not recipeOutputs[spell] and C_TradeSkillUI and C_TradeSkillUI.GetRecipeSchematic then
+        local ok,spec=pcall(C_TradeSkillUI.GetRecipeSchematic,spell,false)
+        if ok and spec then recipeOutputs[spell]=spec.outputItemID end
+    end
+    return recipeOutputs[spell] or (C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(r.name))
+end
+local function visitSources(db,visit)
+    local journal=ForeverDungeonJournal_NS
+    for _,zone in ipairs(journal and journal.ORDER or {}) do
+        local dungeon=journal.DB and journal.DB[zone]
+        if dungeon then
+            local place=(journal.LocalizeDungeonName and journal.LocalizeDungeonName(zone)) or zone
+            for _,boss in ipairs(dungeon.bosses or {}) do
+                if not boss.recipeTab then
+                    local enemy=(journal.LocalizeBossName and journal.LocalizeBossName(boss.name)) or boss.name or ""
+                    for _,item in ipairs(boss.loot or {}) do visit(tonumber(item[1]),place.." · "..enemy,dungeon.level) end
+                end
+            end
+            for _,q in ipairs(dungeon.quests or {}) do
+                for _,item in ipairs(q.rewardItems or {}) do
+                    visit(tonumber(item[1]),"Misión · "..(C_QuestLog and C_QuestLog.GetTitleForQuestID and q.id and C_QuestLog.GetTitleForQuestID(q.id) or q.name or place),dungeon.level)
+                end
+            end
+        end
+    end
+    for key,r in pairs(db.recipes or {}) do
+        if r.learned~=false and ui.hasProfession(r) then
+            local id=outputItem(key,r)
+            if id then visit(id,r.prof.." · "..ui.short(r.who)) end
+        end
+    end
+end
+function ui.gearSources(db)
+    local sources={}
+    visitSources(db,function(id,source)
+        if id then
+            sources[id]=sources[id] or {}
+            sources[id][source]=true
+        end
+    end)
+    return sources
+end
+function ui.wishHelp(id,sources)
+    local list={}
+    for source in pairs(sources[id] or {}) do list[#list+1]=source end
+    table.sort(list)
+    local bind=select(14,C_Item.GetItemInfo(id))
+    local trade=({[0]="Se puede comerciar",[1]="Ligado al recoger",[2]="Se puede pasar antes de equiparlo",[3]="Se puede pasar antes de usarlo",[4]="Objeto de misión"})[bind] or "Comprueba la vinculación antes de pasarlo"
+    return trade..(#list>0 and (" · "..table.concat(list," / ")) or "")
+end
+function ui.suggestLoot(db,who,me)
+    local member=(db.members or {})[who]
+    local level,role
+    if member then level,role=member.body:match("^(%d+);([^;]*)") end
+    level=tonumber(level)
+    local class=(db.classes or {})[who]
+    local gear=(db.gear or {})[who]
+    level=level or ((db.roster or {})[who] or {}).level
+    if not level or not class then return {},"Falta sincronizar nivel, clase o equipo de este personaje." end
+    local worn,seen,result={}, {}, {}
+    for slot,id in (gear or ""):gmatch("(%d+)=(%d+)") do worn[tonumber(slot)]=tonumber(id) end
+    local armor=armorLimit[class] or 1
+    if level<40 and armor>=3 then armor=armor-1 end
+    local stat=role=="HEALER" and "INTELLECT" or primaryStat[class]
+    local function score(id,ilvl)
+        local stats=C_Item.GetItemStats and C_Item.GetItemStats("item:"..id) or {}
+        return ilvl+(stat and (stats["ITEM_MOD_"..stat.."_SHORT"] or 0) or 0)+(stats.ITEM_MOD_STAMINA_SHORT or 0)*(role=="TANK" and 1 or .25)
+    end
+    visitSources(db,function(id,source,range)
+        if not id or seen[id] then return end
+        local lo,hi=tostring(range):match("(%d+)%D+(%d+)")
+        if lo and (level<tonumber(lo) or level>tonumber(hi)+4) then return end
+        local name,link,_,ilvl,required,_,_,_,loc,_,_,kind,sub=C_Item.GetItemInfo(id)
+        local slots=slotIndex[loc]
+        if not slots or not ilvl or not required or required>level or (kind==4 and sub and sub<=4 and sub>armor and loc~="INVTYPE_CLOAK") then return end
+        if not gear then return end
+        local baseline
+        for _,slot in ipairs(slots) do
+            local old=worn[slot]
+            if old==id then return end
+            if not old then
+                if kind~=2 and (sub or 0)<=4 and slot~=17 and slot~=18 then baseline=0 end
+            else
+                local _,_,_,oldLevel,_,_,_,_,oldLoc,_,_,oldKind,oldSub=C_Item.GetItemInfo(old)
+                if not oldLevel then return end
+                if (kind==2 or slot==17 or slot==18) and (kind~=oldKind or sub~=oldSub or loc~=oldLoc) then return end
+                baseline=math.min(baseline or math.huge,score(old,oldLevel))
+            end
+        end
+        if not baseline then return end
+        local gain=score(id,ilvl)-baseline
+        if gain<=0 then return end
+        seen[id]=true
+        result[#result+1]={id=id,name=name,source=source,rank=gain}
+    end)
+    if #result<6 then
+        local owned={}
+        for _,id in pairs(worn) do owned[id]=true end
+        local journal=ForeverDungeonJournal_NS
+        for _,v in ipairs(ui.guildLootGuide or {}) do
+            if level>=v[5] and level<=v[6]+2 and not seen[v[1]] and not owned[v[1]] and v[7]<=armor then
+                local name,_,_,_,req=C_Item.GetItemInfo(v[1])
+                if not req or req<=level then
+                    seen[v[1]]=true
+                    local zone=(journal and journal.LocalizeDungeonName and journal.LocalizeDungeonName(v[3])) or v[3]
+                    local boss=(journal and journal.LocalizeBossName and journal.LocalizeBossName(v[4])) or v[4]
+                    result[#result+1]={id=v[1],name=name or v[2],rank=-math.abs(level-v[5]),guide=true,source=zone.." · "..boss}
+                end
+            end
+        end
+    end
+    table.sort(result,function(a,b) if a.guide~=b.guide then return not a.guide end if a.rank~=b.rank then return a.rank>b.rank end return a.id<b.id end)
+    return result
 end

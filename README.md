@@ -1,8 +1,6 @@
-Corrección de empaquetado 0.10.5.1-beta: TOC, Lua y Media en la raíz del repositorio para el empaquetador de CurseForge. Sin cambios funcionales.
-
 # TisteltiGuild
 
-Addon para WoW Forever (interfaz 16001). Versión actual **0.10.5.1-beta**.
+Addon para WoW Forever (interfaz 16001). Versión actual **0.11.0-beta**.
 
 La versión 0.10.4 corrige errores al faltar temporalmente el reino durante cargas o traslados. Se conserva el último contexto válido o se usa uno temporal en memoria, sin crear perfiles persistentes con identidad incompleta. Las actualizaciones esperan a que vuelva a estar disponible el reino.
 
