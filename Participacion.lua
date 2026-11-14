@@ -16,7 +16,7 @@ local function statistic(key)
     if not GetStatisticsCategoryList or not GetStatistic then return end
     if not statIDs then
         local ids={}
-        local names={["campos de batalla jugados"]="bg",["battlegrounds played"]="bg",["duelos ganados"]="duels",["duels won"]="duels"}
+        local names={["campos de batalla jugados"]="bg",["battlegrounds played"]="bg",["duelos ganados"]="duels",["duels won"]="duels",["duelos perdidos"]="lost",["duels lost"]="lost"}
         for _,cat in ipairs(GetStatisticsCategoryList() or {}) do
             for i=1,GetCategoryNumAchievements(cat) do
                 local id,name=GetAchievementInfo(cat,i)
@@ -34,6 +34,7 @@ local function statistic(key)
         end
     end
 end
+ui.pvpStatistic=statistic
 local previousHK,previousRow
 function ui.resetWorldBaseline()
     previousHK,previousRow=nil,nil
@@ -60,14 +61,31 @@ function ui.observeParticipation(db,who)
     else
         ui.resetWorldBaseline()
     end
+    -- El contador del cliente y los marcadores finales pueden llegar en distinto orden.
+    local history=TisteltiJourneyDB and TisteltiJourneyDB.bgHistory or {}
+    if not row.bgTracking then
+        row.bgTracking={base=row.bg or 0,official=0,first=#history+1}
+        -- Incluir el primer marcador si esta es la primera observación del personaje.
+        if not board[who] then row.bgTracking.first=1 end
+    end
+    local tracking=row.bgTracking
     row.last=row.last or {}
     for k,n in pairs(values) do
         if type(n)=="number" and n>=0 then
-            if row.last[k] then row[k]=(row[k] or 0)+math.max(0,n-row.last[k]) end
+            if row.last[k] then
+                local delta=math.max(0,n-row.last[k])
+                if k=="bg" then tracking.official=tracking.official+delta
+                else row[k]=(row[k] or 0)+delta end
+            end
             row.last[k]=n
         end
     end
-    if next(row.last) then board[who]=row return season,row end
+    local recorded=0
+    for i=tracking.first,#history do
+        if ui.guildSeason(history[i].at)==season then recorded=recorded+1 end
+    end
+    row.bg=tracking.base+math.max(recorded,tracking.official)
+    if next(row.last) or recorded>0 then board[who]=row return season,row end
 end
 
 local tableFrame

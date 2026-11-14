@@ -1,3 +1,7 @@
+# TisteltiGuild 0.11.1
+
+- Ficha JcJ por personaje con marcadores finales, objetivos y ratios de los campos registrados por temporada. Accesos desde el perfil y junto a las clasificaciones de hermandad.
+
 # TisteltiGuild 0.11.0-beta
 
 - Profesiones muestra el catálogo del oficio, el nivel u orden del libro y los artesanos que conocen cada receta.

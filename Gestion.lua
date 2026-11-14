@@ -4,7 +4,7 @@ local events = CreateFrame("Frame")
 local window, listing, input, hint, title, actions
 local tab, offset, rows = 10, 0, {}
 local prefix = "DiarioGuild2"
-local names = {"Grupo", "Profesiones", "Encargos", "Equipo", "Aventuras", "Retos", "Banco", "Materiales", "Calculadora de materiales", "Inicio", "Perfil", "Objetivos de equipo", "Carrito", "Buscar botín", "PvP", "Calculadora PvP", "Ajustes", "Mi perfil", "Bajas en Azeroth"}
+local names = {"Grupo", "Profesiones", "Encargos", "Equipo", "Aventuras", "Retos", "Banco", "Materiales", "Calculadora de materiales", "Inicio", "Perfil", "Objetivos de equipo", "Carrito", "Buscar botín", "PvP", "Calculadora PvP", "Ajustes", "Mi perfil", "Bajas en Azeroth", "Mi JcJ"}
 -- Forever guarda el apellido en UnitFullName, pero el canal lo separa con un guion.
 local function artisanKey(who)
     if not who then return end
@@ -629,7 +629,7 @@ local sections={
     {2,{{2,"Recetas"},{9,"Calculadora"},{8,"Repartir materiales"},{13,"Carrito"}}},
     {3,{{3,"Encargos enviados"}}},
     {7,{{7,"Inventario"}}},
-    {15,{{15,"Campos de batalla"},{19,"Bajas en Azeroth"}}},
+    {15,{{20,"Mi JcJ"},{15,"Hermandad · BG"},{19,"Hermandad · Mundo"}}},
     {17,{{17,"Apariencia"}}},
     {18,{{18,"Mi personaje"}}},
 }
@@ -793,6 +793,7 @@ refresh=function()
         end
         if tab==18 then action(1,db.share and "Dejar de compartir" or "Compartir mi perfil",function() db.share=not db.share wipe(queue) snapshot() refresh() end) end
         if tab==18 then
+            action(3,"Mi JcJ",function() go(20) end)
             action(2,"Color · "..paletteNames[profileStyle],function()
                 db.profileStyles=db.profileStyles or {}
                 db.profileStyles[me]=profileStyle%#palettes+1
@@ -810,6 +811,13 @@ refresh=function()
         local modes={"Suave","Medio","Alto"}
         line("Contraste actual · "..modes[contrast])
         for i,label in ipairs(modes) do local v=i action(i,label,function() db.contrast=v refresh() end) end
+    elseif tab==20 then
+        hint:SetText("Tu historial personal · Los marcadores se guardan al terminar un campo de batalla.")
+        local current=ui.guildSeason(time())
+        local season=math.min(window.pvpSeason or current,current)
+        ui.personalPvP(line,season)
+        if season>0 then action(1,"Anterior",function() window.pvpSeason=season-1 refresh() end) end
+        if season<current then action(2,"Siguiente",function() window.pvpSeason=season+1 refresh() end) end
     elseif tab==15 or tab==19 then
         local current=ui.guildSeason(time())
         local season=math.min(window.pvpSeason or current,current)
@@ -1019,7 +1027,7 @@ function GestionGuildAbrir()
         for i,ix in ipairs({10,4,2,3,7,15,17}) do
             local target=ix
             local icons={[10]="INV_Misc_Book_09",[4]="INV_Chest_Chain_04",[2]="Trade_BlackSmithing",[3]="INV_Letter_15",[7]="INV_Box_02",[15]="INV_Sword_04",[17]="Trade_Engineering"}
-            local b=button(sidebar,"|TInterface\\Icons\\"..icons[ix]..":15|t "..names[ix],134,9,-83-(i-1)*38,function() tab=target offset=0 input:SetText("") refresh() end)
+            local b=button(sidebar,"|TInterface\\Icons\\"..icons[ix]..":15|t "..names[ix],134,9,-83-(i-1)*38,function() tab=target==15 and 20 or target offset=0 input:SetText("") refresh() end)
             b:SetHeight(32)
             local marker=b:CreateTexture(nil,"OVERLAY")
             marker:SetColorTexture(1,.77,.30,1)
@@ -1216,6 +1224,7 @@ end
 events:RegisterEvent("MERCHANT_SHOW")
 events:RegisterEvent("AUCTION_HOUSE_CLOSED")
 events:RegisterEvent("PLAYER_LOGIN")
+for _,e in ipairs({"PVP_MATCH_COMPLETE","UPDATE_BATTLEFIELD_SCORE","PVP_MATCH_ACTIVE"}) do pcall(events.RegisterEvent,events,e) end
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
 pcall(events.RegisterEvent,events,"PLAYER_PVP_KILLS_CHANGED")
 events:RegisterEvent("GUILD_ROSTER_UPDATE")
@@ -1247,8 +1256,10 @@ events:SetScript("OnEvent",function(_,event,...)
     if event=="ADDON_LOADED" then
         if ...=="Blizzard_Communities" or ...=="Blizzard_GuildUI" then guildShortcut() end
         return
+    elseif event=="PVP_MATCH_COMPLETE" or event=="UPDATE_BATTLEFIELD_SCORE" or event=="PVP_MATCH_ACTIVE" then
+        if ui.trackBattleground(event) and tab==20 then refresh() end
     elseif event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_PVP_KILLS_CHANGED" then
-        if event=="PLAYER_ENTERING_WORLD" then ui.resetWorldBaseline() end
+        if event=="PLAYER_ENTERING_WORLD" then ui.resetWorldBaseline() ui.trackBattleground(event) end
         if available() and realmName("player") then ui.observeParticipation(state(),artisanKey(realmName("player"))) end
         if tab==19 then refresh() end
     elseif event=="PLAYER_LOGIN" then

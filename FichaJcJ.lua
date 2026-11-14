@@ -1,0 +1,155 @@
+local _,ui=...
+
+local function visible(v)
+    if issecretvalue and issecretvalue(v) then return nil end
+    return v
+end
+
+local function call(fn,...)
+    if fn then
+        local ok,v=pcall(fn,...)
+        if ok then return visible(v) end
+    end
+end
+
+local function number(v)
+    v=visible(v)
+    if type(v)=="number" and v>=0 then return v end
+end
+
+local function localScore()
+    local guid=call(UnitGUID,"player")
+    local score=guid and call(C_PvP and C_PvP.GetScoreInfoByPlayerGuid,guid)
+    if score then
+        local objectives={}
+        for _,s in ipairs(visible(score.stats) or {}) do
+            local name,value=visible(s.name),number(s.pvpStatValue)
+            if name and value then objectives[name]=value end
+        end
+        return {kb=number(score.killingBlows),hk=number(score.honorableKills),deaths=number(score.deaths),
+            damage=number(score.damageDone),healing=number(score.healingDone),objectives=objectives}
+    end
+    if not GetBattlefieldScore or not UnitFullName then return end
+    local player,realm=UnitFullName("player")
+    if not visible(player) then return end
+    realm=visible(realm) or call(GetNormalizedRealmName)
+    for i=1,call(GetNumBattlefieldScores) or 0 do
+        local name,kb,hk,deaths,_,_,_,_,_,damage,healing=GetBattlefieldScore(i)
+        name=visible(name)
+        if name==player or (realm and name==player.."-"..realm) then
+            local objectives={}
+            for j=1,call(GetNumBattlefieldStats) or 0 do
+                local label=call(GetBattlefieldStatInfo,j)
+                local value=number(call(GetBattlefieldStatData,i,j))
+                if type(label)=="string" and value then objectives[label]=value end
+            end
+            return {kb=number(kb),hk=number(hk),deaths=number(deaths),damage=number(damage),
+                healing=number(healing),objectives=objectives}
+        end
+    end
+end
+
+function ui.trackBattleground(event)
+    if not TisteltiJourneyDB or not IsInInstance then return end
+    local _,kind=IsInInstance()
+    local db=TisteltiJourneyDB
+    if kind~="pvp" then
+        if event=="PLAYER_ENTERING_WORLD" then db.activeBG=nil end
+        return
+    end
+    local zone=call(GetRealZoneText)
+    if not zone or zone=="" then return end
+    local elapsed=number(call(GetBattlefieldInstanceRunTime))
+    local start=elapsed and time()-math.floor(elapsed/1000)
+    local active=db.activeBG
+    if not active or active.zone~=zone or event=="PVP_MATCH_ACTIVE" or
+        (start and active.start and math.abs(start-active.start)>90 and (not active.complete or event=="PLAYER_ENTERING_WORLD")) then
+        active={zone=zone,start=start}
+        db.activeBG=active
+    end
+    if event=="PVP_MATCH_COMPLETE" then
+        active.complete=true
+        if RequestBattlefieldScoreData then RequestBattlefieldScoreData() end
+    end
+    local state=call(C_PvP and C_PvP.GetActiveMatchState)
+    local complete=Enum and Enum.PvPMatchState and Enum.PvPMatchState.Complete
+    local winner=number(call(GetBattlefieldWinner))
+    if not active.complete and not (complete and state==complete) and winner~=0 and winner~=1 then return end
+    active.complete=true
+    local score=localScore()
+    if not score or not (score.kb or score.hk or score.deaths) then return end
+    db.bgHistory=db.bgHistory or {}
+    local row=active.index and db.bgHistory[active.index]
+    local last=db.bgHistory[#db.bgHistory]
+    if not row and last and last.zone==zone and start and last.start and math.abs(start-last.start)<30 then
+        row=last
+        active.index=#db.bgHistory
+    end
+    if not row then
+        row={zone=zone,start=start,at=time(),objectives={}}
+        table.insert(db.bgHistory,row)
+        active.index=#db.bgHistory
+    end
+    for k,v in pairs(score) do
+        if k=="objectives" then
+            for name,n in pairs(v) do row.objectives[name]=n end
+        else row[k]=v end
+    end
+    return true
+end
+
+local function ratio(a,b,scale)
+    if a==nil or b==nil then return "Pendiente" end
+    if b==0 then return "Sin base de cálculo" end
+    local value=("%.2f"):format(a/b*(scale or 1)):gsub("%.",",")
+    return value..(scale and " %" or "")
+end
+
+local function objectivesText(values)
+    local parts={}
+    for name,n in pairs(values or {}) do parts[#parts+1]=name.." "..n end
+    table.sort(parts)
+    return #parts>0 and table.concat(parts," · ") or "Pendiente"
+end
+
+function ui.personalPvP(line,season)
+    local function heading(s) line("|cffffd588"..s.."|r") end
+    local pending="Pendiente"
+    heading("Personaje · Toda la trayectoria")
+    local hk,dhk
+    if GetPVPLifetimeStats then
+        local ok,a,b=pcall(GetPVPLifetimeStats)
+        if ok then hk,dhk=number(a),number(b) end
+    end
+    line("Bajas con honor: "..(hk or pending).."    Bajas con deshonor: "..(dhk or pending))
+    local won,lost=ui.pvpStatistic("duels"),ui.pvpStatistic("lost")
+    line("Duelos 1v1 · Ganados: "..(won or pending).."    Perdidos: "..(lost or pending)..
+        "    Victorias: "..ratio(won,won and lost and won+lost,100))
+    local matches={}
+    local sums={kb=0,hk=0,deaths=0,damage=0,healing=0}
+    local objectives={}
+    for _,row in ipairs(TisteltiJourneyDB and TisteltiJourneyDB.bgHistory or {}) do
+        if ui.guildSeason(row.at)==season then
+            matches[#matches+1]=row
+            for _,k in ipairs({"kb","hk","deaths","damage","healing"}) do
+                sums[k]=sums[k] and row[k] and sums[k]+row[k]
+            end
+            for name,n in pairs(row.objectives or {}) do objectives[name]=(objectives[name] or 0)+n end
+        end
+    end
+    heading("Campos registrados · Temporada "..season.." · "..ui.seasonDates(season))
+    if #matches==0 then line("Aún no hay marcadores finales guardados en esta temporada.") return end
+    line("Letalidad y supervivencia · Golpes de gracia: "..(sums.kb or pending).."    Muertes: "..(sums.deaths or pending)..
+        "    K/D: "..ratio(sums.kb,sums.deaths))
+    line("Combate · Bajas con honor: "..(sums.hk or pending).."    HK/D: "..ratio(sums.hk,sums.deaths)..
+        "    Tasa de remate: "..ratio(sums.kb,sums.hk,100).."\nDaño: "..(sums.damage or pending).."    Sanación: "..(sums.healing or pending))
+    line("Objetivos registrados · "..objectivesText(objectives))
+    heading("Historial · "..#matches.." campos")
+    for i=#matches,1,-1 do
+        local r=matches[i]
+        line(date("%d/%m %H:%M",r.at).." · "..r.zone.."\nRemates: "..(r.kb or pending)..
+            "    HK: "..(r.hk or pending).."    Muertes: "..(r.deaths or pending)..
+            "    Daño: "..(r.damage or pending).."    Sanación: "..(r.healing or pending)..
+            "\nObjetivos: "..objectivesText(r.objectives))
+    end
+end
