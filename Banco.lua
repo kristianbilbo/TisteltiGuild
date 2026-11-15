@@ -3,7 +3,25 @@ local panel,selected
 function ui.hideBank()
     if panel then panel:Hide() end
 end
-function ui.bank(parent,personal,guild,refresh)
+function ui.inventoryBags()
+    local tabs={}
+    if not C_Container then return tabs end
+    for bag=0,(NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4) do
+        local size=C_Container.GetContainerNumSlots(bag) or 0
+        if size>0 then
+            local page={name=bag==0 and "Mochila" or "Bolsa "..bag,size=size,slots={},t=time()}
+            tabs[bag]=page
+            for slot=1,size do
+                local info=C_Container.GetContainerItemInfo(bag,slot)
+                if info and info.itemID then
+                    page.slots[slot]={id=info.itemID,count=info.stackCount or 1,icon=info.iconFileID,link=info.hyperlink}
+                end
+            end
+        end
+    end
+    return tabs
+end
+function ui.bank(parent,personal,guild,refresh,inventory,split)
     if not panel then
         panel=CreateFrame("Frame",nil,parent)
         panel:SetPoint("TOPLEFT",24,-110)
@@ -32,8 +50,8 @@ function ui.bank(parent,personal,guild,refresh)
             pages[#pages+1]={key=prefix..id,label=prefix.." · "..t[id].name,data=t[id]}
         end
     end
-    collect(personal and personal.tabs,"Personal")
-    collect(guild,"Hermandad")
+    if inventory then collect(inventory,"Inventario")
+    else collect(personal and personal.tabs,"Personal") collect(guild,"Hermandad") end
     local all={slots={},size=0,t=0}
     for _,page in ipairs(pages) do
         all.t=math.max(all.t,page.data.t or 0)
@@ -42,7 +60,8 @@ function ui.bank(parent,personal,guild,refresh)
             if item then all.size=all.size+1 all.slots[all.size]=item end
         end
     end
-    table.insert(pages,1,{key="all",label="Mostrar todo",data=all})
+    if inventory and not split then pages={} end
+    if not inventory or not split then table.insert(pages,1,{key="all",label="Mostrar todo",data=all}) end
     local chosen
     for _,p in ipairs(pages) do if p.key==selected then chosen=p end end
     chosen=chosen or pages[1]
@@ -99,5 +118,6 @@ function ui.bank(parent,personal,guild,refresh)
     end
     for i=count+1,#panel.cells do panel.cells[i]:Hide() end
     panel.canvas:SetHeight(math.max(1,math.ceil(count/14)*46))
+    if inventory then panel.note:SetText(count..(split and " casillas" or " casillas ocupadas").." · Inventario actual") return end
     panel.note:SetText(selected=="all" and (count.." casillas ocupadas · Banco personal y de hermandad registrados") or count>0 and ("Última lectura · "..date("%d/%m %H:%M",data.t).." · "..count.." casillas") or "Abre el banco para registrar la posición de los objetos y los huecos libres.")
 end

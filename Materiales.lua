@@ -291,7 +291,7 @@ local function renderSettings(db,refresh)
             panel.legend[i]=row
         end
         row:ClearAllPoints() row:SetPoint("TOPLEFT",4+((i-1)%2)*252,-top-math.floor((i-1)/2)*42)
-        row.icon.art:SetTexture("Interface\\Icons\\"..professionIcons[p])
+        row.icon.art:SetTexture((ui.professionIcon and ui.professionIcon(p)) or ("Interface\\Icons\\"..professionIcons[p]))
         row.name:SetText(tint(p,label(p),db))
         ui.professionSampleBorder(row.icon,p,db)
         local professionID=p

@@ -99,7 +99,7 @@ function ui.trackBattleground(event)
 end
 
 local function ratio(a,b,scale)
-    if a==nil or b==nil then return "Pendiente" end
+    if a==nil or b==nil then return "—" end
     if b==0 then return "Sin base de cálculo" end
     local value=("%.2f"):format(a/b*(scale or 1)):gsub("%.",",")
     return value..(scale and " %" or "")
@@ -109,22 +109,39 @@ local function objectivesText(values)
     local parts={}
     for name,n in pairs(values or {}) do parts[#parts+1]=name.." "..n end
     table.sort(parts)
-    return #parts>0 and table.concat(parts," · ") or "Pendiente"
+    return #parts>0 and table.concat(parts," · ") or "—"
 end
 
-function ui.personalPvP(line,season)
-    local function heading(s) line("|cffffd588"..s.."|r") end
-    local pending="Pendiente"
-    heading("Personaje · Toda la trayectoria")
+function ui.personalPvP(line,season,db,me)
+    local pending="—"
+    local r=db and ((db.seasons or {})[season] or {})[me]
+    local merit=db and ui.totalMerit(db,me)
+    if merit then
+        line(ui.rankLabel(merit),merit.." de mérito acumulado")
+        line("Señor del Vuelo",merit>=150000 and "Desbloqueado" or (150000-merit).." puntos para desbloquear")
+    end
+    if r then
+        local pos,total=ui.guildHonorStanding(db,season,me)
+        local points=ui.guildPoints(r)
+        line("Temporada "..season,(points or pending).." puntos"..(pos and "  ·  Puesto "..pos.."/"..total or ""))
+        line("Mundo abierto",(r.world or pending).." HK de temporada")
+        if r.honorName then line("Honor oficial",r.honorName) end
+    end
     local hk,dhk
     if GetPVPLifetimeStats then
         local ok,a,b=pcall(GetPVPLifetimeStats)
         if ok then hk,dhk=number(a),number(b) end
     end
-    line("Bajas con honor: "..(hk or pending).."    Bajas con deshonor: "..(dhk or pending))
+    line("Trayectoria",(hk or pending).." HK  ·  "..(dhk or pending).." deshonrosas")
     local won,lost=ui.pvpStatistic("duels"),ui.pvpStatistic("lost")
-    line("Duelos 1v1 · Ganados: "..(won or pending).."    Perdidos: "..(lost or pending)..
-        "    Victorias: "..ratio(won,won and lost and won+lost,100))
+    if won or lost then line("Duelos",(won or pending).." ganados  ·  "..(lost or pending).." perdidos  ·  "..ratio(won,won and lost and won+lost,100)) end
+    local today=number(call(GetPVPSessionStats))
+    local yesterday,honor
+    if GetPVPYesterdayStats then
+        local ok,k,h=pcall(GetPVPYesterdayStats)
+        if ok then yesterday,honor=number(k),number(h) end
+    end
+    if today or yesterday then line("Honor reciente","Hoy "..(today or pending).." HK  ·  Ayer "..(yesterday or pending).." HK"..(honor and " / "..honor.." honor" or "")) end
     local matches={}
     local sums={kb=0,hk=0,deaths=0,damage=0,healing=0}
     local objectives={}
@@ -137,19 +154,17 @@ function ui.personalPvP(line,season)
             for name,n in pairs(row.objectives or {}) do objectives[name]=(objectives[name] or 0)+n end
         end
     end
-    heading("Campos registrados · Temporada "..season.." · "..ui.seasonDates(season))
-    if #matches==0 then line("Aún no hay marcadores finales guardados en esta temporada.") return end
-    line("Letalidad y supervivencia · Golpes de gracia: "..(sums.kb or pending).."    Muertes: "..(sums.deaths or pending)..
-        "    K/D: "..ratio(sums.kb,sums.deaths))
-    line("Combate · Bajas con honor: "..(sums.hk or pending).."    HK/D: "..ratio(sums.hk,sums.deaths)..
-        "    Tasa de remate: "..ratio(sums.kb,sums.hk,100).."\nDaño: "..(sums.damage or pending).."    Sanación: "..(sums.healing or pending))
-    line("Objetivos registrados · "..objectivesText(objectives))
-    heading("Historial · "..#matches.." campos")
+    line("Campos de batalla",(r and r.bg or #matches).." jugados  ·  "..(sums.deaths or pending).." muertes registradas")
+    if #matches==0 then return end
+    line("Combate en BG",(sums.kb or pending).." remates  ·  K/D "..ratio(sums.kb,sums.deaths)..
+        "\nHK/D "..ratio(sums.hk,sums.deaths).."  ·  Remate "..ratio(sums.kb,sums.hk,100))
+    line("Daño y sanación",(sums.damage or pending).." daño  ·  "..(sums.healing or pending).." sanación")
+    if next(objectives) then line("Objetivos",objectivesText(objectives)) end
     for i=#matches,1,-1 do
-        local r=matches[i]
-        line(date("%d/%m %H:%M",r.at).." · "..r.zone.."\nRemates: "..(r.kb or pending)..
-            "    HK: "..(r.hk or pending).."    Muertes: "..(r.deaths or pending)..
-            "    Daño: "..(r.damage or pending).."    Sanación: "..(r.healing or pending)..
-            "\nObjetivos: "..objectivesText(r.objectives))
+        local m=matches[i]
+        line(m.zone.." · "..date("%d/%m %H:%M",m.at),
+            (m.kb or pending).." remates  ·  "..(m.hk or pending).." HK  ·  "..(m.deaths or pending).." muertes\n"..
+            (m.damage or pending).." daño  ·  "..(m.healing or pending).." sanación"..
+            (next(m.objectives or {}) and "\n"..objectivesText(m.objectives) or ""))
     end
 end

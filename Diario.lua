@@ -104,15 +104,33 @@ frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_ENTERING_WORLD")
 frame:RegisterEvent("GROUP_ROSTER_UPDATE")
 pcall(frame.RegisterEvent,frame,"ENCOUNTER_END")
+pcall(frame.RegisterEvent,frame,"BOSS_KILL")
 frame:SetScript("OnEvent",function(_,event,...)
     if event=="ADDON_LOADED" then
         if ... ~= "TisteltiGuild" then return end
         TisteltiJourneyDB=TisteltiJourneyDB or {history={}}
         db=TisteltiJourneyDB
         C_Timer.NewTicker(30,function() if not InCombatLockdown() then sample() end end)
-    elseif event=="ENCOUNTER_END" then
-        local _,name,_,_,success=...
-        if db and db.active and not (issecretvalue and (issecretvalue(name) or issecretvalue(success))) and name and success==1 then db.active.bosses[name]=true end
+    elseif event=="ENCOUNTER_END" or event=="BOSS_KILL" then
+        local id,name,_,_,success=...
+        if not db or (issecretvalue and (issecretvalue(id) or issecretvalue(name) or issecretvalue(success))) then return end
+        if type(name)~="string" or (event=="ENCOUNTER_END" and success~=1) then return end
+        local _,kind=IsInInstance()
+        if kind~="party" and kind~="raid" then return end
+        local zone=GetInstanceInfo()
+        if not zone then return end
+        local people={}
+        local function member(unit)
+            if not UnitExists(unit) then return end
+            local n,realm=UnitFullName(unit)
+            local _,class=UnitClass(unit)
+            if issecretvalue and (issecretvalue(n) or issecretvalue(realm) or issecretvalue(class)) then return end
+            if n then people[n..(realm and realm~="" and "-"..realm or "")]=class or "" end
+        end
+        member("player")
+        for i=1,GetNumGroupMembers() do member((IsInRaid() and "raid" or "party")..i) end
+        if db.active and db.active.name==zone then db.active.bosses[name]=true end
+        if ui.recordBossVictory and next(people) then ui.recordBossVictory(name,zone,people) end
     elseif db and not InCombatLockdown() then sample() end
 end)
 

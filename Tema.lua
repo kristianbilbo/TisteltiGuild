@@ -105,3 +105,158 @@ function ui.hasProfession(r)
     local id=tonumber(r.professionID)
     return id~=755 and id~=773 and r.prof~="Joyería" and r.prof~="Inscripción" and r.prof~="Jewelcrafting" and r.prof~="Inscription"
 end
+
+local crestColors={{"Original",1,1,1},{"Oro",1,.83,.45},{"Plata",.76,.88,1},{"Carmesí",1,.52,.52}}
+local motifs={"Corcel de bronce","Corcel de oro","Corcel rampante","Ciervo de plata","Carnero","Oso de plata",
+    "Garra de oso","Lobo de plata","León","Águila de oro","Dientes de sable","Grifo","Hipogrifo","León de la Alianza","Dragón de bronce"}
+local automatic=16
+-- Tamaño de textura y esquina superior respecto al centro del retrato nativo.
+local geometry={
+    {2.077,1.769,-1.372,1.141},{2.090,1.641,-1.385,1.077},{2.103,1.808,-1.397,1.192},
+    {2.103,1.833,-1.397,1.231},{2.077,1.641,-1.372,1.026},{2.103,1.551,-1.397,.923},
+    {1.958,2.250,-1.278,1.486},{1.917,2.167,-1.264,1.431},{2.222,2.417,-1.417,1.583},
+    {2,2.097,-1.319,1.417},{1.944,2.111,-1.333,1.444},{2.236,2.111,-1.542,1.431},
+    {3.778,2.639,-1.25,1.681},{5.203,2.363,-1.429,1.390},{5.341,2.330,-1.407,1.341}}
+local crestFrames={}
+local function crestStyle(unit)
+    TisteltiJourneyDB.crests=TisteltiJourneyDB.crests or {}
+    local style=TisteltiJourneyDB.crests[unit] or {emblem=automatic,color=1}
+    if not style.fourteenRanks then
+        if style.emblem==7 then style.emblem=automatic end
+        style.fourteenRanks=true
+    end
+    if not style.fifteenRanks then
+        if style.emblem==15 then style.emblem=automatic end
+        style.fifteenRanks=true
+    end
+    TisteltiJourneyDB.crests[unit]=style
+    return style
+end
+-- Cada par codifica un blasón hexadecimal (1–E) y un color (1–4).
+local defaultHeraldry="112131415161718191A1B1C1D1E1F1"
+local oldSlots={1,3,6,8,12,13}
+function ui.validHeraldry(code)
+    if type(code)~="string" then return false end
+    return (#code==30 and code:gsub("[1-9A-F][1-4]","")=="") or (#code==28 and code:gsub("[1-9A-E][1-4]","")=="") or
+        (#code==12 and code:gsub("[1-6][1-4]","")=="")
+end
+local function heraldryCode(db)
+    local code=db.heraldry
+    if not ui.validHeraldry(code) then return defaultHeraldry end
+    if #code==30 then return code end
+    if #code==28 then return code.."F1" end
+    local full=defaultHeraldry
+    for i,tier in ipairs(oldSlots) do
+        local k=tier*2-1
+        full=full:sub(1,k-1)..code:sub(i*2-1,i*2)..full:sub(k+2)
+    end
+    return full
+end
+local function guildDesign(db,rank)
+    local code=heraldryCode(db)
+    local i=rank*2-1
+    return tonumber(code:sub(i,i),16),tonumber(code:sub(i+1,i+1))
+end
+function ui.rankArt(rank)
+    local db=ui.guildState and ui.guildState() or {}
+    local emblem,color=guildDesign(db,rank)
+    local c=crestColors[color]
+    return ("|TInterface\\\\AddOns\\\\TisteltiGuild\\\\Media\\\\Honor%d:26:26:0:0:64:64:0:64:0:64:%d:%d:%d|t"):format(
+        emblem,math.floor(255*c[2]),math.floor(255*c[3]),math.floor(255*c[4]))
+end
+function ui.toggleCrestMode(unit)
+    local style=crestStyle(unit)
+    if style.emblem==automatic then style.emblem=style.manual or 0
+    else style.manual=style.emblem style.emblem=automatic end
+    ui.applyCrests()
+end
+function ui.guildCrestCards(db,change)
+    local cards={}
+    for rank,label in ipairs(ui.rankLegend()) do
+        if rank>1 then
+            local tier=rank-1
+            local emblem,color=guildDesign(db,tier)
+            local function edit(e,c)
+                local code=heraldryCode(db)
+                local i=tier*2-1
+                change(code:sub(1,i-1)..("%X%d"):format(e,c)..code:sub(i+2))
+            end
+            cards[tier]={title=(label:match("|t (.+)") or label),text=motifs[emblem].." · "..crestColors[color][1],
+                icon="Interface\\AddOns\\TisteltiGuild\\Media\\Retrato"..emblem,tint=crestColors[color],
+                actions=change and {{"Cambiar escudo",function() edit(emblem%(tier==15 and 15 or 14)+1,color) end},
+                                    {"Cambiar color",function() edit(emblem,color%#crestColors+1) end}} or nil}
+        end
+    end
+    return cards
+end
+local function resolveCrest(unit,style)
+    if style.emblem~=automatic then
+        if style.emblem==15 and ui.unitGuildRank(unit)~=15 then return 0,style.color end
+        return style.emblem,style.color
+    end
+    local rank=ui.unitGuildRank(unit)
+    if rank then
+        local emblem,color=guildDesign(ui.guildState(),rank)
+        return emblem==15 and rank<15 and rank or emblem,color
+    end
+    return 0,1
+end
+local function portraitFor(unit,host)
+    local container=unit=="player" and host.PlayerFrameContainer or host.TargetFrameContainer
+    if container and container.Portrait then return container.Portrait end
+    local content=host.TargetFrameContent and host.TargetFrameContent.TargetFrameContentMain
+    return host.portrait or host.Portrait or (content and content.Portrait) or
+        (unit=="player" and (PlayerPortrait or PlayerFramePortrait)) or
+        (unit=="target" and TargetFramePortrait)
+end
+function ui.applyCrests()
+    if not TisteltiJourneyDB then return end
+    if TisteltiJourneyDB.hideRankFrames then
+        for _,texture in pairs(crestFrames) do texture:Hide() end
+        return
+    end
+    if InCombatLockdown() then
+        if crestFrames.target and crestStyle("target").emblem==automatic then crestFrames.target:Hide() end
+        return
+    end
+    for _,unit in ipairs({"player","target"}) do
+        local host=({player=PlayerFrame,target=TargetFrame})[unit]
+        local style=crestStyle(unit)
+        local emblem,color=resolveCrest(unit,style)
+        if host and (emblem>0 or crestFrames[unit]) then
+            local tex=crestFrames[unit]
+            local portrait=portraitFor(unit,host)
+            local width=portrait and portrait:GetWidth()
+            local height=portrait and portrait:GetHeight()
+            if emblem>0 and width and width>0 and height and height>0 then
+                if not tex then
+                    tex=portrait:GetParent():CreateTexture(nil,"OVERLAY",nil,7)
+                    crestFrames[unit]=tex
+                end
+                local g=geometry[emblem]
+                tex:SetSize(width*g[1],height*g[2])
+                tex:ClearAllPoints()
+                local target=unit=="target"
+                tex:SetPoint(target and "TOPRIGHT" or "TOPLEFT",portrait,"CENTER",(target and -1 or 1)*width*g[3],height*g[4])
+                if unit=="target" then tex:SetTexCoord(1,0,0,1) else tex:SetTexCoord(0,1,0,1) end
+                local c=crestColors[color]
+                tex:SetTexture("Interface\\AddOns\\TisteltiGuild\\Media\\Retrato"..emblem)
+                tex:SetVertexColor(c[2],c[3],c[4]) tex:Show()
+            elseif tex then tex:Hide() end
+        end
+    end
+end
+function ui.crestCard(unit,refresh)
+    local style=crestStyle(unit)
+    local emblem,color=resolveCrest(unit,style)
+    local c=crestColors[color]
+    local label=style.emblem==automatic and "Rango de hermandad" or (emblem==0 and "Sin escudo" or "Escudo "..emblem)
+    local actions={{"Cambiar escudo",function() style.emblem=(emblem+1)%(ui.unitGuildRank(unit)==15 and automatic or 15) ui.applyCrests() refresh() end}}
+    if style.emblem~=automatic and emblem>0 then
+        actions[2]={"Cambiar color",function() style.color=style.color%#crestColors+1 ui.applyCrests() refresh() end}
+    elseif style.emblem~=automatic then
+        actions[2]={"Usar rango",function() style.emblem=automatic ui.applyCrests() refresh() end}
+    end
+    return {title=unit=="player" and "Mi marco" or "Marco del objetivo",text=label..(style.emblem==automatic and emblem>0 and " · "..motifs[emblem] or "").." · "..c[1],
+        icon=emblem>0 and "Interface\\AddOns\\TisteltiGuild\\Media\\Retrato"..emblem or nil,tint=c,actions=actions}
+end

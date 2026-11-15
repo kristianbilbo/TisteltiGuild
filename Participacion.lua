@@ -84,8 +84,138 @@ function ui.observeParticipation(db,who)
     for i=tracking.first,#history do
         if ui.guildSeason(history[i].at)==season then recorded=recorded+1 end
     end
+    local deaths,remates=0,0
+    for _,match in ipairs(history) do
+        if ui.guildSeason(match.at)==season then
+            deaths=deaths and match.deaths and deaths+match.deaths
+            remates=remates and match.kb and remates+match.kb
+        end
+    end
+    row.bgDeaths,row.remates=deaths,math.max(row.remates or 0,remates or 0)
     row.bg=tracking.base+math.max(recorded,tracking.official)
-    if next(row.last) or recorded>0 then board[who]=row return season,row end
+    if next(row.last) or recorded>0 then
+        board[who]=row
+        if TisteltiJourneyDB then
+            local saved=TisteltiJourneyDB.merit or {}
+            TisteltiJourneyDB.merit=saved
+            local earlier=ui.totalMerit(db,who,season-1) or 0
+            if saved.season and saved.season<season then earlier=math.max(earlier,saved.total or 0) end
+            if saved.season==season then earlier=math.max(earlier,saved.earlier or 0) end
+            row.priorMerit=math.max(earlier,row.priorMerit or 0)
+            local score=ui.guildPoints(row) or 0
+            local gain=row.lastMerit and math.max(0,score-row.lastMerit) or 0
+            row.lastMerit=score
+            row.earnedMerit=math.max(row.earnedMerit or 0,score)
+            if saved.season==season then row.earnedMerit=math.max(row.earnedMerit,(saved.earned or 0)+gain) end
+            saved.season,saved.earlier,saved.earned=season,row.priorMerit,row.earnedMerit
+            saved.total=saved.earlier+saved.earned
+        end
+        return season,row
+    end
+end
+
+-- Los datos acumulados conservan su fecha original al reenviarse entre compañeros.
+function ui.captureHonor(row)
+    row.lifetime=(row.last or {}).hk or row.lifetime
+    if UnitPVPRank and GetPVPRankInfo then
+        local ok,id=pcall(UnitPVPRank,"player")
+        if ok and not (issecretvalue and issecretvalue(id)) and type(id)=="number" then
+            local valid,name=pcall(GetPVPRankInfo,id)
+            if valid and not (issecretvalue and issecretvalue(name)) then
+                row.honorName=(type(name)=="string" and name~="" and name) or (id==0 and "Sin rango" or row.honorName)
+            end
+        end
+    end
+    row.updated=time()
+end
+
+function ui.packHonor(season,r)
+    local body=table.concat({season,r.updated,r.lifetime or "-",r.bg or "-",r.world or "-",r.honorName or "",r.bgDeaths or "-",r.remates or "-"},";")
+    if r.priorMerit then return body..";"..r.priorMerit..";"..(r.earnedMerit or 0) end
+    return body
+end
+
+function ui.acceptHonor(db,who,body)
+    local extended,prior,earned=body:match("^(.-);(%d+);(%d+)$")
+    if extended and select(2,extended:gsub(";",""))==7 then body=extended else prior,earned=nil,nil end
+    local base,deaths,kb=body:match("^([^;]*;[^;]*;[^;]*;[^;]*;[^;]*;[^;]*);([%d%-]+);([%d%-]+)$")
+    local season,stamp,lifetime,bg,world,name=(base or body):match("^(%d+);(%d+);([%d%-]+);([%d%-]+);([%d%-]+);([^;|%c]*)$")
+    season,stamp=tonumber(season),tonumber(stamp)
+    if not stamp or stamp>time()+120 or season~=ui.guildSeason(stamp) or season~=ui.guildSeason(time()) then return end
+    db.seasons=db.seasons or {} db.seasons[season]=db.seasons[season] or {}
+    local row=db.seasons[season][who] or {}
+    if (row.updated or 0)>=stamp then return end
+    if prior then
+        row.priorMerit=math.max(row.priorMerit or 0,tonumber(prior))
+        row.earnedMerit=math.max(row.earnedMerit or 0,tonumber(earned))
+    end
+    row.bgDeaths=tonumber(deaths) or row.bgDeaths
+    row.remates=tonumber(kb) or row.remates
+    row.updated=stamp
+    row.lifetime=tonumber(lifetime) or row.lifetime
+    row.bg=tonumber(bg) or row.bg
+    row.world=tonumber(world) or row.world
+    row.honorName=name~="" and name or row.honorName
+    db.seasons[season][who]=row
+    return true
+end
+
+-- Umbrales de mérito de TisteltiPlates (Honor.lua). Guild puntúa por temporada.
+local ranks={{100,"Recluta"},{300,"Vigía"},{700,"Explorador"},{1500,"Centinela"},
+    {3000,"Guardia"},{5500,"Guardián"},{9000,"Veterano"},{14000,"Caballero"},
+    {21000,"Capitán"},{30000,"Comandante"},{42000,"Campeón"},{58000,"Mariscal"},
+    {80000,"Alto mariscal"},{110000,"Gran mariscal"},{150000,"Señor del Vuelo"}}
+function ui.guildPoints(r)
+    if r and (r.world or r.bg or r.remates) then return (r.world or 0)+20*(r.bg or 0)+2*(r.remates or 0) end
+end
+-- Combine season snapshots only once, including prior merit reported by the owner.
+function ui.totalMerit(db,who,through)
+    local seasons={}
+    for season,rows in pairs(db.seasons or {}) do
+        if type(season)=="number" and rows[who] and (not through or season<=through) then seasons[#seasons+1]=season end
+    end
+    table.sort(seasons)
+    local total
+    for _,season in ipairs(seasons) do
+        local r=db.seasons[season][who]
+        local points=ui.guildPoints(r)
+        if points or r.priorMerit then
+            total=math.max(total or 0,r.priorMerit or 0)+math.max(points or 0,r.earnedMerit or 0)
+        end
+    end
+    return total
+end
+function ui.honorRank(points)
+    if not points or points<ranks[1][1] then return end
+    local i=#ranks
+    while points<ranks[i][1] do i=i-1 end
+    return i,ranks[i][2]
+end
+function ui.rankLabel(points)
+    local i,name=ui.honorRank(points)
+    if not i then return points and "Sin rango" or "—" end
+    local art=ui.rankArt and ui.rankArt(i) or ("|TInterface\\\\AddOns\\\\TisteltiGuild\\\\Media\\\\Honor"..i..":26:26|t")
+    return art.." "..name
+end
+function ui.rankLegend()
+    local lines={"Mérito acumulado · 20 puntos por BG jugado · 2 por remate en BG · 1 por HK en el mundo."}
+    for _,rank in ipairs(ranks) do lines[#lines+1]=ui.rankLabel(rank[1]).."   "..rank[1].." puntos" end
+    return lines
+end
+function ui.guildHonorStanding(db,season,who)
+    local rows=(db.seasons or {})[season] or {}
+    local own=rows[who]
+    local points=ui.guildPoints(own)
+    if points==nil then return end
+    local pos,total=1,0
+    for key,r in pairs(rows) do
+        local other=ui.guildPoints(r)
+        if other and (season~=ui.guildSeason(time()) or key==who or not next(db.roster or {}) or db.roster[key]) then
+            total=total+1
+            if other>points then pos=pos+1 end
+        end
+    end
+    return pos,total
 end
 
 local tableFrame
@@ -109,7 +239,7 @@ function ui.seasonBoard(parent,board,season,dates,world)
             r:SetSize(836,31)
             ui.guildSurface(r,0,0,836,31,i%2==0 and .75 or .88)
             r.cells={}
-            for j,x in ipairs({10,100,510}) do
+            for j,x in ipairs({10,82,300,440,590,707}) do
                 local t=r:CreateFontString(nil,"OVERLAY","GameFontHighlight")
                 t:SetPoint("LEFT",x,0)
                 r.cells[j]=t
@@ -121,9 +251,11 @@ function ui.seasonBoard(parent,board,season,dates,world)
         end
         r:Show()
     end
-    row(1,{"Puesto","Personaje · Temporada "..season,world and "Bajas honorables en el mapa" or "Campos jugados"},true)
+    row(1,{"Puesto","Personaje · T"..season,world and "HK en el mundo" or "Muertes en BG","Puntos","Rango",world and "HK totales" or ""},true)
+    local place,last
     for i,v in ipairs(board) do
-        row(i+1,{"|TInterface\\Icons\\INV_Shield_04:17|t "..i,ui.short(v.who),v.n})
+        if v.points~=last then place,last=i,v.points end
+        row(i+1,{v.points and place or "—",ui.short(v.who),v.n or "—",v.points or "—",ui.rankLabel(v.merit),world and (v.r.lifetime or "—") or ""})
     end
     for i=#board+2,#f.rows do f.rows[i]:Hide() end
     if not f.note then
@@ -132,9 +264,7 @@ function ui.seasonBoard(parent,board,season,dates,world)
     end
     f.note:ClearAllPoints()
     f.note:SetPoint("TOPLEFT",10,-(#board+1)*32-14)
-    f.note:SetText((#board==0 and "Sin registros de esta temporada.\n" or "")..dates..
-        (world and "\nCada baja honorable registrada en el mundo abierto suma una. Se excluyen las instancias." or
-        "\nCada campo de batalla jugado suma uno, tanto en victoria como en derrota."))
+    f.note:SetText(dates)
     local height=(#board+1)*32+f.note:GetStringHeight()+36
     f:SetHeight(height) parent:SetHeight(height) f:Show()
 end

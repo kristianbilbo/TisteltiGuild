@@ -1,3 +1,10 @@
+# TisteltiGuild 0.12.0
+
+- Quince marcos de mérito de hermandad. Gran mariscal lleva el león de la Alianza y Señor del Vuelo, el dragón de bronce.
+- Los rangos se conservan entre temporadas. Señor del Vuelo se consigue con 150.000 puntos acumulados en campos de batalla o mundo abierto. Las clasificaciones siguen siendo de temporada.
+- En Ajustes → Diseñar escudo puedes ocultar las decoraciones del jugador y del objetivo sin interrumpir el registro de puntos.
+- Se incluyen las mejoras de profesiones, carrito, actividad de hermandad, banco y ficha JcJ preparadas desde la versión anterior.
+
 # TisteltiGuild 0.11.1
 
 - Ficha JcJ por personaje con marcadores finales, objetivos y ratios de los campos registrados por temporada. Accesos desde el perfil y junto a las clasificaciones de hermandad.
