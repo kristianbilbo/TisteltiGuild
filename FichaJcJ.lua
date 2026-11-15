@@ -118,12 +118,12 @@ function ui.personalPvP(line,season,db,me)
     local merit=db and ui.totalMerit(db,me)
     if merit then
         line(ui.rankLabel(merit),merit.." de mérito acumulado")
-        line("Señor del Vuelo",merit>=150000 and "Desbloqueado" or (150000-merit).." puntos para desbloquear")
+        line("Señor del Vuelo",merit>=ui.flightMerit and "Desbloqueado" or (ui.flightMerit-merit).." puntos para desbloquear")
     end
     if r then
         local pos,total=ui.guildHonorStanding(db,season,me)
         local points=ui.guildPoints(r)
-        line("Temporada "..season,(points or pending).." puntos"..(pos and "  ·  Puesto "..pos.."/"..total or ""))
+        line("Mérito total · Temporada "..season,(points or pending).." puntos"..(pos and "  ·  Puesto "..pos.."/"..total or ""))
         line("Mundo abierto",(r.world or pending).." HK de temporada")
         if r.honorName then line("Honor oficial",r.honorName) end
     end

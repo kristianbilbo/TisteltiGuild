@@ -52,19 +52,21 @@ function ui.bank(parent,personal,guild,refresh,inventory,split)
     end
     if inventory then collect(inventory,"Inventario")
     else collect(personal and personal.tabs,"Personal") collect(guild,"Hermandad") end
-    local all={slots={},size=0,t=0}
-    for _,page in ipairs(pages) do
-        all.t=math.max(all.t,page.data.t or 0)
-        for slot=1,page.data.size or 0 do
-            local item=(page.data.slots or {})[slot]
-            if item then all.size=all.size+1 all.slots[all.size]=item end
+    if not split then
+        local all={slots={},size=0,t=0}
+        for _,page in ipairs(pages) do
+            all.t=math.max(all.t,page.data.t or 0)
+            for slot=1,page.data.size or 0 do
+                local item=(page.data.slots or {})[slot]
+                if item then all.size=all.size+1 all.slots[all.size]=item end
+            end
         end
+        pages={{key="all",label="Mostrar todo",data=all}}
     end
-    if inventory and not split then pages={} end
-    if not inventory or not split then table.insert(pages,1,{key="all",label="Mostrar todo",data=all}) end
     local chosen
     for _,p in ipairs(pages) do if p.key==selected then chosen=p end end
     chosen=chosen or pages[1]
+    if selected~=(chosen and chosen.key) then panel.scroll:SetVerticalScroll(0) end
     selected=chosen and chosen.key
     for i,p in ipairs(pages) do
         local b=panel.tabs[i]

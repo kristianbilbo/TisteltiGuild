@@ -4,7 +4,7 @@ local events = CreateFrame("Frame")
 local window, listing, input, hint, title, actions
 local tab, offset, rows = 10, 0, {}
 local prefix = "DiarioGuild2"
-local names = {"Grupo", "Profesiones", "Encargos", "Equipo", "Aventuras", "Retos", "Banco", "Materiales", "Calculadora de materiales", "Inicio", "Perfil", "Objetivos de equipo", "Carrito", "Buscar botín", "PvP", "Calculadora PvP", "Ajustes", "Mi perfil", "Bajas en Azeroth", "Mi JcJ","Inventario","Diseñar escudo","Heráldica"}
+local names = {"Grupo", "Profesiones", "Encargos", "Equipo", "Aventuras", "Retos", "Banco", "Materiales", "Calculadora de materiales", "Inicio", "Perfil", "Objetivos de equipo", "Carrito", "Buscar botín", "PvP", "Calculadora PvP", "Ajustes", "Mi perfil", "Bajas en Azeroth", "Mi JcJ","Inventario","Diseñar escudo","Heráldica","Logros"}
 -- Forever guarda el apellido en UnitFullName, pero el canal lo separa con un guion.
 local function artisanKey(who)
     if not who then return end
@@ -401,31 +401,44 @@ local function snapshot()
             if level then gear[#gear+1]=slot.."="..level end
         end
     end
-    local body=table.concat({UnitLevel("player"),UnitGroupRolesAssigned("player") or "NONE",table.concat(qs,","),table.concat(gear,",")},";")
-    db.members=db.members or {}
-    db.members[artisanKey(realmName("player"))]={body=body,t=time()}
-    db.gear=db.gear or {}
-    local equipment=table.concat(ids,",")
-    db.gear[artisanKey(realmName("player"))]=equipment
-    send("E","1",equipment~="" and equipment or "0")
-    send("P","1",body)
-    local ranks=ui.readProfessionRanks()
-    if ranks then
-        db.professionRanks=db.professionRanks or {}
-        db.professionRanks[who]=ranks
-        send("N","1",ranks)
-    end
-    local _,class=UnitClass("player")
+    local className,class=UnitClass("player")
     db.classes=db.classes or {}
     if class then db.classes[who]=class send("C","1",class) end
     local getIndex=GetSpecialization or (C_SpecializationInfo and C_SpecializationInfo.GetSpecialization)
     local getInfo=GetSpecializationInfo or (C_SpecializationInfo and C_SpecializationInfo.GetSpecializationInfo)
     local index=getIndex and getIndex()
+    local detected=TisteltiJourneyDB and TisteltiJourneyDB.mainRole
     if index and getInfo then
-        local _,spec=getInfo(index)
+        local _,spec,_,_,specRole=getInfo(index)
+        if spec~=className and (specRole=="TANK" or specRole=="DAMAGER" or specRole=="HEALER") then detected=detected or specRole end
         if type(spec)=="string" and #spec>0 and #spec<=80 then
             db.specs=db.specs or {} db.specs[who]=spec send("K","1",spec)
         end
+    end
+    local equipment=table.concat(ids,",")
+    db.gear=db.gear or {}
+    db.gear[who]=equipment
+    db.members=db.members or {}
+    local assigned=UnitGroupRolesAssigned("player")
+    if not detected and ((assigned=="TANK") or (assigned=="HEALER")) then detected=assigned end
+    if not detected and GetLFGRoles then
+        local _,tank,heal,damage=GetLFGRoles()
+        if tank and not heal and not damage then detected="TANK"
+        elseif heal and not tank and not damage then detected="HEALER"
+        elseif damage and not tank and not heal then detected="DAMAGER" end
+    end
+    -- Ignore the previous snapshot when detecting a new build.
+    db.members[who]=nil
+    local role=detected or ui.primaryRole(db,who,assigned,true) or "NONE"
+    local body=table.concat({UnitLevel("player"),role,table.concat(qs,","),table.concat(gear,",")},";")
+    db.members[who]={body=body,t=time(),primary=true}
+    send("E","1",equipment~="" and equipment or "0")
+    send("P","main",body)
+    local ranks=ui.readProfessionRanks()
+    if ranks then
+        db.professionRanks=db.professionRanks or {}
+        db.professionRanks[who]=ranks
+        send("N","1",ranks)
     end
     local season,row=ui.observeParticipation(db,who)
     if row then
@@ -441,6 +454,7 @@ local function snapshot()
     local stats=table.concat({#h,kills,#(db.epics or {})},",")
     db.stats=db.stats or {}
     db.stats[who]={body=stats,t=time()}
+    ui.recordFrameGoals(db,who)
     send("S","1",stats)
 end
 local function partyStory()
@@ -574,7 +588,7 @@ local function chronicle(t)
 end
 local function draw()
     listing:SetText(#rows>0 and table.concat(rows,"\n\n") or "Todavía no hay datos.")
-    window.page:SetHeight(math.max(1,listing:GetStringHeight()+16))
+    window.page:SetHeight(math.max(1,listing:GetStringHeight()+16+(window.roleRow and window.roleRow:IsShown() and 34 or 0)))
 end
 local orderFilter
 local function assignedTo(r,db)
@@ -662,7 +676,7 @@ local sections={
     {7,{{21,"Inventario"},{7,"Banco"}}},
     {15,{{20,"Mi JcJ"},{15,"Hermandad · BG"},{19,"Hermandad · Mundo"}}},
     {17,{{17,"Apariencia"},{22,"Diseñar escudo"},{23,"Heráldica"}}},
-    {18,{{18,"Mi personaje"}}},
+    {18,{{18,"Mi personaje"},{24,"Logros"}}},
 }
 local function sectionFor(view)
     for _,section in ipairs(sections) do
@@ -749,7 +763,8 @@ local function drawCards(items,columns)
             end
             window.cards[i]=card
         end
-        local x=item.icon and 48 or 12
+        card.icon:SetSize(item.artWidth or 32,item.artWidth and 46 or 32)
+        local x=item.icon and ((item.artWidth or 32)+16) or 12
         local inner=width-x-(item.actions and 144 or 10)
         card.title:ClearAllPoints() card.title:SetPoint("TOPLEFT",x,-8)
         card.title:SetWidth(inner) card.text:SetWidth(inner)
@@ -769,7 +784,7 @@ local function drawCards(items,columns)
         card:SetScript("OnLeave",function() GameTooltip:Hide() end)
         local col=(i-1)%columns
         if col==0 then top=top+rowHeight rowHeight=0 end
-        local h=math.max(52,card.title:GetStringHeight()+card.text:GetStringHeight()+22,item.actions and #item.actions*27+12 or 0)
+        local h=math.max(item.artWidth and 64 or 52,card.title:GetStringHeight()+card.text:GetStringHeight()+22,item.actions and #item.actions*27+12 or 0)
         card:ClearAllPoints() card:SetPoint("TOPLEFT",col*(width+8),-top)
         card:SetSize(width,h) card:Show()
         rowHeight=math.max(rowHeight,h+6)
@@ -804,6 +819,38 @@ function ui.recordBossVictory(boss,zone,people)
     if fresh and tab==10 then refresh() end
 end
 
+-- Los nombres localizados permiten ilustrar también victorias anteriores.
+local cachedNewsIcons
+local function newsBossIcons()
+    if cachedNewsIcons then return cachedNewsIcons end
+    local icons={}
+    local journal=ForeverDungeonJournal_NS
+    for _,zone in ipairs(journal and journal.ORDER or {}) do
+        local dungeon=journal.DB and journal.DB[zone]
+        local localized=journal.LocalizeDungeonName and journal.LocalizeDungeonName(zone) or zone
+        for _,boss in ipairs(dungeon and dungeon.bosses or {}) do
+            if boss.name and not boss.trash and not boss.recipeTab then
+                local name=journal.LocalizeBossName and journal.LocalizeBossName(boss.name) or boss.name
+                local npc=boss.npcID or boss.portraitNpcID
+                local display=boss.displayID or (journal.STATIC_DISPLAY_IDS or {})[npc]
+                local icon=boss.customIcon
+                if not icon and (journal.BAKED_PORTRAITS or {})[display] then
+                    icon="Interface\\AddOns\\ForeverDungeonJournal\\Media\\Portraits\\"..display
+                end
+                icons[localized.."\t"..name]=icon
+                icons[zone.."\t"..boss.name]=icon
+                if dungeon.icon then icons[localized]=dungeon.icon icons[zone]=dungeon.icon end
+            end
+        end
+    end
+    if next(icons) then cachedNewsIcons=icons end
+    return icons
+end
+local victorySymbols={
+    ["El Carnicero"]="INV_Axe_04",["El Abandonado"]="Ability_Creature_Cursed_02",
+    ["Colmimarchito"]="Ability_Hunter_Pet_Wolf",["Aggem Malaespina"]="Spell_Nature_Thorns",
+    ["Portavoz de la muerte Jargba"]="Spell_Shadow_ShadowBolt",["Agathelos el Furioso"]="Ability_Hunter_Pet_Boar",
+    ["Señor Supremo Colmicarnero"]="INV_Weapon_Halberd_05"}
 local function drawNews(db)
     local news={}
     local function add(t,text)
@@ -819,6 +866,7 @@ local function drawNews(db)
         add(tonumber(w.id:match("^(%d+)")),ui.short(w.who).." marcó "..(name or w.text).." como objetivo"..(w.done and " · conseguido" or ""))
     end
     local victories={}
+    local icons=newsBossIcons()
     local function victory(t,boss,zone,people,legacy,finish)
         local labels,keys={},{}
         for who,class in pairs(people or {}) do
@@ -837,7 +885,7 @@ local function drawNews(db)
         victories[#victories+1]={t=t,boss=boss,zone=zone,keys=keys}
         table.sort(labels)
         news[#news+1]={t=t,title=boss.." derrotado",text=zone..(#labels>0 and ("\nGrupo · "..table.concat(labels,", ")) or ""),
-            icon="Interface\\Icons\\Achievement_Boss_GeneralDrakkisath"}
+            icon=icons[zone.."\t"..boss] or (victorySymbols[boss] and "Interface\\Icons\\"..victorySymbols[boss]) or icons[zone] or "Interface\\Icons\\INV_Misc_Bone_02"}
     end
     for _,v in ipairs(db.bossNews or {}) do victory(v.t,v.boss,v.zone,v.people) end
     for _,h in ipairs((TisteltiJourneyDB or {}).history or {}) do
@@ -854,6 +902,39 @@ local function drawNews(db)
     if #cards==0 then cards[1]={title="Crónica de la hermandad",text="Aquí aparecerán los jefes derrotados, el botín y los encargos."} end
     drawCards(cards,1)
 end
+local function profileRoleChecks(db,who,own)
+    if not window.roleRow then
+        local row=CreateFrame("Frame",nil,window.page)
+        row:SetPoint("TOPLEFT") row:SetSize(684,30)
+        row.checks={}
+        for i,entry in ipairs({{"AUTO","Automático"},{"TANK","Tanque"},{"HEALER","Sanador"},{"DAMAGER","Daño"}}) do
+            local check=CreateFrame("CheckButton",nil,row,"UICheckButtonTemplate")
+            check:SetSize(24,24) check:SetPoint("LEFT",(i-1)*132,0)
+            local label=check:CreateFontString(nil,"OVERLAY","GameFontHighlight")
+            label:SetPoint("LEFT",check,"RIGHT",2,0) label:SetText(entry[2])
+            check:SetHitRectInsets(0,-label:GetStringWidth()-4,0,0)
+            row.checks[entry[1]]=check
+        end
+        window.roleRow=row
+    end
+    local row=window.roleRow
+    local selected
+    if own then selected=TisteltiJourneyDB.mainRole else selected=(db.localRoleChoices or {})[who] end
+    for code,check in pairs(row.checks) do
+        local value=code~="AUTO" and code or nil
+        check:SetChecked(selected==value)
+        check:SetScript("OnClick",function()
+            if own then TisteltiJourneyDB.mainRole=value snapshot()
+            else
+                db.localRoleChoices=db.localRoleChoices or {}
+                db.localRoleChoices[who]=value
+            end
+            refresh()
+        end)
+    end
+    listing:ClearAllPoints() listing:SetPoint("TOPLEFT",window.page,"TOPLEFT",0,-34)
+    row:Show()
+end
 refresh=function()
     if not window or not window:IsVisible() or not available() then return end
     local db=state()
@@ -861,6 +942,8 @@ refresh=function()
     if ui.hideSeasonBoard then ui.hideSeasonBoard() end
     ui.hideCraft() ui.hideBank() ui.hideGear()
     if ui.hideMaterials then ui.hideMaterials() end
+    if window.roleRow then window.roleRow:Hide() end
+    listing:ClearAllPoints() listing:SetPoint("TOPLEFT",window.page,"TOPLEFT",0,0)
     local paper=tab==18
     window.paper:SetShown(paper)
     if paper then
@@ -941,6 +1024,11 @@ refresh=function()
         end)
         window.member:Show()
     end
+    if tab==21 or tab==7 then
+        action(3,db.splitBags and "Bolsas: separadas" or "Bolsas: juntas",function()
+            db.splitBags=not db.splitBags refresh()
+        end)
+    end
     if section[1]==15 then
         action(3,window.honorLegend and "Cerrar leyenda" or "Leyenda de rangos",function() window.honorLegend=not window.honorLegend refresh() end)
         if window.honorLegend then
@@ -988,7 +1076,9 @@ refresh=function()
                 if honor.honorName then line("Rango de honor · "..honor.honorName) end
                 if position then line(ui.rankLabel(ui.totalMerit(db,who)).." · "..ui.guildPoints(honor).." puntos · Puesto "..position.."/"..total) end
             end
-            if roles[role] then line("Rol · "..roles[role]) end
+            role=ui.primaryRole(db,who,role)
+            profileRoleChecks(db,who,tab==18)
+            line((tab==18 and "Rol principal · " or "Rol en mi vista · ")..(roles[role] or "Sin confirmar"))
             local stats=(db.stats or {})[who]
             if stats then
                 local visits,bosses=stats.body:match("^(%d+),(%d+),")
@@ -1014,6 +1104,11 @@ refresh=function()
             for i,n in ipairs(people) do if n==who then window.profileWho=people[i%#people+1] break end end
             refresh()
         end) end
+    elseif tab==24 then
+        ui.recordFrameGoals(db,me)
+        hint:SetText("Recompensas de "..ui.short(me))
+        drawCards(ui.frameAchievements(),2)
+        return
     elseif tab==23 then
         local edit
         if guildLeader(db,me) then
@@ -1045,9 +1140,14 @@ refresh=function()
         end
         window.rankFrameCheck:SetChecked(TisteltiJourneyDB.hideRankFrames==false)
         window.rankFrameCheck:Show()
-        action(1,"Rango / manual · Yo",function() ui.toggleCrestMode("player") refresh() end)
-        action(2,"Rango / manual · Objetivo",function() ui.toggleCrestMode("target") refresh() end)
-        drawCards({ui.crestCard("player",refresh),ui.crestCard("target",refresh)},2)
+        ui.recordFrameGoals(db,me)
+        local unit=window.frameUnit or "player"
+        action(1,unit=="player" and "Vista: mi personaje" or "Vista: objetivo",function()
+            window.frameUnit=unit=="player" and "target" or "player"
+            refresh()
+        end)
+        action(2,"Ver logros",function() go(24) end)
+        drawCards(ui.frameChoices(unit,refresh),2)
         return
     elseif tab==17 then
         hint:SetText("Contraste del paisaje y de los paneles")
@@ -1067,7 +1167,15 @@ refresh=function()
     elseif tab==15 or tab==19 then
         local current=ui.guildSeason(time())
         local season=math.min(window.pvpSeason or current,current)
-        hint:SetText("Participación de hermandad en Azeroth · Temporadas de 30 días")
+        local order=tab==15 and "bg" or (window.worldSeasonOnly and "world" or "lifetime")
+        if tab==19 then
+            window.member:SetText(order=="world" and "Orden: HK de temporada" or "Orden: HK totales")
+            window.member:SetScript("OnClick",function() window.worldSeasonOnly=not window.worldSeasonOnly refresh() end)
+            window.member:Show()
+        end
+        hint:SetText(order=="lifetime" and "Puesto por bajas con honor de toda la trayectoria. Los puntos corresponden al mundo abierto en esta temporada."
+            or order=="world" and "Puesto por bajas con honor registradas en mundo abierto durante la temporada."
+            or "Puesto por puntos de temporada en campos de batalla: 20 por campo jugado y 2 por remate.")
         line("Temporada "..season.." · "..ui.seasonDates(season))
         line("Cuenta desde la primera lectura de cada personaje. Los campos y duelos requieren estadísticas disponibles.")
         local board={}
@@ -1084,12 +1192,9 @@ refresh=function()
             local r=seasonRows[who] or {}
             local n=r.world
             if tab==15 then n=r.bgDeaths end
-            board[#board+1]={who=who,r=r,n=n,points=ui.guildPoints(r),merit=ui.totalMerit(db,who,season)}
+            board[#board+1]={who=who,r=r,n=n,merit=ui.totalMerit(db,who,season)}
         end
-        table.sort(board,function(a,b)
-            if a.points==b.points then return a.who<b.who end
-            return (a.points or -1)>(b.points or -1)
-        end)
+        ui.orderHonorBoard(board,order)
         listing:Hide()
         ui.seasonBoard(window.page,board,season,ui.seasonDates(season),tab==19)
         if season>0 then action(1,"Anterior",function() window.pvpSeason=season-1 refresh() end) end
@@ -1202,9 +1307,6 @@ refresh=function()
         end)
     elseif tab==21 then
         hint:SetText("Objetos que llevas contigo")
-        action(3,db.splitBags and "Bolsas: separadas" or "Bolsas: juntas",function()
-            db.splitBags=not db.splitBags refresh()
-        end)
         ui.bank(window,nil,nil,refresh,ui.inventoryBags(),db.splitBags)
         return
     elseif tab==7 then
@@ -1215,7 +1317,7 @@ refresh=function()
                 if not shared[id] or (page.t or 0)>(shared[id].t or 0) then shared[id]=page end
             end
         end
-        ui.bank(window,(db.personalBank or {})[me],shared,refresh)
+        ui.bank(window,(db.personalBank or {})[me],shared,refresh,nil,db.splitBags)
         return
     elseif tab==3 then
         hint:SetText("Los encargos se crean desde Profesiones. Cada artesano puede marcar los suyos como hechos.")
@@ -1489,7 +1591,7 @@ local function receive(p,msg,ch,sender)
         end
     elseif kind=="E" and body:match("^[%d,=]+$") then db.gear=db.gear or {} db.gear[artisanKey(sender)]=body=="0" and "" or body
     elseif kind=="P" then
-        if body:match("^%d+;[%u]*;[%d,]*;[%d,=]*$") then db.members=db.members or {} db.members[artisanKey(sender)]={body=body,t=time()} end
+        if body:match("^%d+;[%u]*;[%d,]*;[%d,=]*$") then db.members=db.members or {} db.members[artisanKey(sender)]={body=body,t=time(),primary=id=="main"} end
     elseif kind=="R" then
         local prof,mats=body:match("^([^\t]+)\t(.*)$")
         if prof then sender=artisanKey(sender) db.recipes[sender..":"..id]={who=sender,name=id,prof=prof,mats=mats} if ui.invalidateMaterials then ui.invalidateMaterials() end end
@@ -1516,6 +1618,7 @@ events:RegisterEvent("PLAYER_GUILD_UPDATE")
 events:RegisterEvent("CHAT_MSG_ADDON")
 events:RegisterEvent("GROUP_ROSTER_UPDATE")
 events:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+for _,e in ipairs({"PLAYER_SPECIALIZATION_CHANGED","PLAYER_TALENT_UPDATE","PLAYER_ROLES_ASSIGNED"}) do pcall(events.RegisterEvent,events,e) end
 events:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 events:RegisterEvent("UNIT_PORTRAIT_UPDATE")
 events:RegisterEvent("PLAYER_TARGET_CHANGED")
@@ -1542,7 +1645,17 @@ events:SetScript("OnEvent",function(_,event,...)
     elseif event=="PVP_MATCH_COMPLETE" or event=="UPDATE_BATTLEFIELD_SCORE" or event=="PVP_MATCH_ACTIVE" then
         if ui.trackBattleground(event) and available() then
             local who=realmName("player")
-            if who then ui.observeParticipation(state(),artisanKey(who)) end
+            if who then
+                local season,row=ui.observeParticipation(state(),artisanKey(who))
+                if row then
+                    local score=table.concat({season,row.bg or "-",row.remates or "-",row.bgDeaths or "-"},";")
+                    if row.lastSentMatch~=score then
+                        ui.captureHonor(row)
+                        send("U",artisanKey(who),ui.packHonor(season,row))
+                        row.lastSentMatch=score
+                    end
+                end
+            end
             if tab==20 or tab==15 or tab==19 then refresh() end
         end
     elseif event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_PVP_KILLS_CHANGED" then
@@ -1595,7 +1708,7 @@ events:SetScript("OnEvent",function(_,event,...)
         end
     elseif event=="GUILD_ROSTER_UPDATE" then updateRoster() ui.applyCrests() refresh()
     elseif event=="GROUP_ROSTER_UPDATE" then partyStory() refresh()
-    elseif event=="PLAYER_EQUIPMENT_CHANGED" then snapshot() refresh()
+    elseif event=="PLAYER_EQUIPMENT_CHANGED" or event=="PLAYER_TALENT_UPDATE" or event=="PLAYER_ROLES_ASSIGNED" or (event=="PLAYER_SPECIALIZATION_CHANGED" and ...=="player") then snapshot() refresh()
     elseif event=="PLAYER_REGEN_ENABLED" then ui.applyCrests() if pendingSnapshot then snapshot() refresh() end
     elseif event=="UNIT_PORTRAIT_UPDATE" or event=="UNIT_MODEL_CHANGED" or event=="PLAYER_TARGET_CHANGED" then
         if event=="PLAYER_TARGET_CHANGED" then ui.applyCrests() end

@@ -1,3 +1,11 @@
+# TisteltiGuild 0.13.0
+
+- Mi personaje incorpora Logros con los requisitos, el progreso y las recompensas de marcos y acabados. En Ajustes puedes equipar los marcos desbloqueados.
+- Se han corregido los recortes de los retratos y el ala del dragón. Oro se desbloquea con cinco jefes registrados, Plata con cinco campos de batalla y Carmesí con 25 bajas honorables en mundo abierto.
+- El perfil permite elegir Automático, Tanque, Sanador o Daño. El rol propio se comparte. Las anotaciones de rol sobre compañeros se guardan en tu vista.
+- Banco e inventario alternan entre bolsas separadas y contenido agrupado. Las novedades muestran retratos o iconos del enemigo cuando están disponibles.
+- BG y Mundo tienen puntuaciones independientes. La tabla de mundo permite ordenar por HK totales o de temporada. El mérito acumulado desbloquea Recluta a los 5 puntos y Señor del Vuelo a los 3.000.
+
 # TisteltiGuild 0.12.1
 
 - La casilla «Mostrar marcos de rango» aparece desmarcada por defecto en Ajustes → Diseñar escudo. La elección se guarda por personaje y el mérito sigue contando.

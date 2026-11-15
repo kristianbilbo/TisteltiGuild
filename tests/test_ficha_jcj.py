@@ -8,7 +8,7 @@ for module in ("Participacion.lua", "FichaJcJ.lua"):
     lua.execute((root / module).read_text(encoding="utf-8"), "TisteltiGuild", ui)
 lua.globals().ui = ui
 lua.execute("""
-local now=1794000000
+local now=17970000
 time=function() return now end
 date=function() return '10/11' end
 TisteltiJourneyDB={}
@@ -42,15 +42,28 @@ assert(ui.acceptHonor(relay,'otro',ui.packHonor(season,{lifetime=4,world=40,upda
 local pos,total=ui.guildHonorStanding(relay,season,'yo')
 assert(pos==2 and total==2)
 assert(relay.seasons[season].yo.bgDeaths==2 and relay.seasons[season].yo.remates==3)
-local seasons={seasons={[0]={yo={world=110000}},[1]={yo={world=39999}}}}
+local seasons={seasons={[0]={yo={world=2300}},[1]={yo={world=699}}}}
 assert(ui.honorRank(ui.totalMerit(seasons,'yo'))==14)
-seasons.seasons[1].yo.world=40000
+seasons.seasons[1].yo.world=700
 assert(ui.honorRank(ui.totalMerit(seasons,'yo'))==15)
-assert(ui.totalMerit(seasons,'yo',0)==110000)
-local remote={seasons={[1]={yo={world=40000,priorMerit=110000,earnedMerit=40000}}}}
-assert(ui.totalMerit(remote,'yo')==150000)
-local forward=ui.packHonor(season,{updated=now,world=40000,priorMerit=110000,earnedMerit=40000})
-assert(ui.acceptHonor(relay,'nuevo',forward) and ui.totalMerit(relay,'nuevo')==150000)
+assert(ui.totalMerit(seasons,'yo',0)==2300)
+local remote={seasons={[1]={yo={world=700,priorMerit=2300,earnedMerit=700}}}}
+assert(ui.totalMerit(remote,'yo')==3000)
+local forward=ui.packHonor(season,{updated=now,world=700,priorMerit=2300,earnedMerit=700})
+assert(ui.acceptHonor(relay,'nuevo',forward) and ui.totalMerit(relay,'nuevo')==3000)
+local board={{who='Rhory',r={world=5,lifetime=24}},{who='Infamous',r={lifetime=28}},
+    {who='Seek',r={bg=4,remates=2,lifetime=1}},{who='Sin datos',r={}},
+    {who='Otro',r={world=5,lifetime=24}}}
+ui.orderHonorBoard(board,'lifetime')
+assert(board[1].who=='Infamous' and board[1].place==1 and board[1].points==nil)
+assert(board[2].place==2 and board[3].place==2 and board[4].place==4 and board[5].place==nil)
+ui.orderHonorBoard(board,'world')
+assert(board[1].place==1 and board[2].place==1 and board[3].place==nil)
+ui.orderHonorBoard(board,'bg')
+assert(board[1].who=='Seek' and board[1].points==84 and board[2].place==nil)
+assert(ui.acceptHonor(relay,'visto',ui.packHonor(season,{updated=now,lifetime=28})))
+assert(ui.acceptHonor(relay,'visto',ui.packHonor(season,{updated=now-5,lifetime=26,world=3})))
+assert(relay.seasons[season].visto.lifetime==28 and relay.seasons[season].visto.world==3)
 local lines={}
 ui.personalPvP(function(label,value) lines[#lines+1]=label.." "..value end,ui.guildSeason(now))
 local text=table.concat(lines,' ')
@@ -97,4 +110,26 @@ InCombatLockdown=function() return false end
 TisteltiJourneyDB.hideRankFrames=false
 ui.applyCrests()
 assert(shown)
+""")
+
+lua.execute("""
+local db={stats={yo={body="3,5,0"}},seasons={[1]={yo={world=25,bg=5}}}}
+TisteltiJourneyDB={frameProgress={},crests={player={emblem=15,color=4,fifteenRanks=true,fourteenRanks=true}}}
+ui.unitGuildRank=function() return 5 end
+ui.recordFrameGoals(db,"yo")
+local achievements=ui.frameAchievements()
+assert(#achievements==19 and achievements[4].text:find("Desbloqueado"))
+local gallery=ui.frameChoices("player",function() end)
+assert(#gallery==6)
+gallery[3].actions[1][2]()
+assert(TisteltiJourneyDB.crests.player.emblem==2)
+gallery=ui.frameChoices("player",function() end)
+assert(#gallery==10)
+gallery[#gallery].actions[1][2]()
+assert(TisteltiJourneyDB.crests.player.color==4)
+ui.recordFrameGoals({},"yo")
+assert(TisteltiJourneyDB.frameProgress[4]==25)
+TisteltiJourneyDB.frameProgress={}
+ui.unitGuildRank=function() return 0 end
+assert(#ui.frameChoices("player",function() end)==1)
 """)

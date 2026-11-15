@@ -144,7 +144,17 @@ function ui.acceptHonor(db,who,body)
     if not stamp or stamp>time()+120 or season~=ui.guildSeason(stamp) or season~=ui.guildSeason(time()) then return end
     db.seasons=db.seasons or {} db.seasons[season]=db.seasons[season] or {}
     local row=db.seasons[season][who] or {}
-    if (row.updated or 0)>=stamp then return end
+    -- Una inspección solo conoce las HK históricas. No debe bloquear una ficha de temporada anterior.
+    local partial=bg=="-" and world=="-" and not tonumber(kb) and not tonumber(deaths) and not prior
+    local hk=tonumber(lifetime)
+    if partial and hk then
+        if row.lifetime and row.lifetime>=hk then return end
+        row.lifetime=hk
+        if not (row.world or row.bg or row.remates) then row.updated=stamp end
+        db.seasons[season][who]=row
+        return true
+    end
+    if (row.updated or 0)>=stamp and (row.world or row.bg or row.remates) then return end
     if prior then
         row.priorMerit=math.max(row.priorMerit or 0,tonumber(prior))
         row.earnedMerit=math.max(row.earnedMerit or 0,tonumber(earned))
@@ -152,7 +162,7 @@ function ui.acceptHonor(db,who,body)
     row.bgDeaths=tonumber(deaths) or row.bgDeaths
     row.remates=tonumber(kb) or row.remates
     row.updated=stamp
-    row.lifetime=tonumber(lifetime) or row.lifetime
+    if hk then row.lifetime=math.max(hk,row.lifetime or 0) end
     row.bg=tonumber(bg) or row.bg
     row.world=tonumber(world) or row.world
     row.honorName=name~="" and name or row.honorName
@@ -161,10 +171,12 @@ function ui.acceptHonor(db,who,body)
 end
 
 -- Umbrales de mérito de TisteltiPlates (Honor.lua). Guild puntúa por temporada.
-local ranks={{100,"Recluta"},{300,"Vigía"},{700,"Explorador"},{1500,"Centinela"},
-    {3000,"Guardia"},{5500,"Guardián"},{9000,"Veterano"},{14000,"Caballero"},
-    {21000,"Capitán"},{30000,"Comandante"},{42000,"Campeón"},{58000,"Mariscal"},
-    {80000,"Alto mariscal"},{110000,"Gran mariscal"},{150000,"Señor del Vuelo"}}
+local ranks={{5,"Recluta"},{15,"Vigía"},{30,"Explorador"},{60,"Centinela"},
+    {100,"Guardia"},{160,"Guardián"},{250,"Veterano"},{375,"Caballero"},
+    {550,"Capitán"},{750,"Comandante"},{1000,"Campeón"},{1400,"Mariscal"},
+    {1800,"Alto mariscal"},{2300,"Gran mariscal"},{3000,"Señor del Vuelo"}}
+ui.meritRanks=ranks
+ui.flightMerit=ranks[#ranks][1]
 function ui.guildPoints(r)
     if r and (r.world or r.bg or r.remates) then return (r.world or 0)+20*(r.bg or 0)+2*(r.remates or 0) end
 end
@@ -218,6 +230,28 @@ function ui.guildHonorStanding(db,season,who)
     return pos,total
 end
 
+function ui.orderHonorBoard(board,order)
+    for _,v in ipairs(board) do
+        local r=v.r
+        if order=="bg" then
+            v.points=(r.bg or r.remates) and 20*(r.bg or 0)+2*(r.remates or 0)
+            v.score=v.points
+        else
+            v.points=r.world
+            if order=="world" then v.score=r.world else v.score=r.lifetime end
+        end
+    end
+    table.sort(board,function(a,b)
+        if a.score==b.score then return a.who<b.who end
+        return (a.score or -1)>(b.score or -1)
+    end)
+    local last,place
+    for i,v in ipairs(board) do
+        if v.score~=last then place,last=i,v.score end
+        v.place=v.score and place
+    end
+end
+
 local tableFrame
 function ui.hideSeasonBoard()
     if tableFrame then tableFrame:Hide() end
@@ -252,10 +286,8 @@ function ui.seasonBoard(parent,board,season,dates,world)
         r:Show()
     end
     row(1,{"Puesto","Personaje · T"..season,world and "HK en el mundo" or "Muertes en BG","Puntos","Rango",world and "HK totales" or ""},true)
-    local place,last
     for i,v in ipairs(board) do
-        if v.points~=last then place,last=i,v.points end
-        row(i+1,{v.points and place or "—",ui.short(v.who),v.n or "—",v.points or "—",ui.rankLabel(v.merit),world and (v.r.lifetime or "—") or ""})
+        row(i+1,{v.place or "—",ui.short(v.who),v.n or "—",v.points or "—",ui.rankLabel(v.merit),world and (v.r.lifetime or "—") or ""})
     end
     for i=#board+2,#f.rows do f.rows[i]:Hide() end
     if not f.note then

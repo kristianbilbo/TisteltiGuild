@@ -116,7 +116,7 @@ local geometry={
     {2.103,1.833,-1.397,1.231},{2.077,1.641,-1.372,1.026},{2.103,1.551,-1.397,.923},
     {1.958,2.250,-1.278,1.486},{1.917,2.167,-1.264,1.431},{2.222,2.417,-1.417,1.583},
     {2,2.097,-1.319,1.417},{1.944,2.111,-1.333,1.444},{2.236,2.111,-1.542,1.431},
-    {3.778,2.639,-1.25,1.681},{5.203,2.363,-1.429,1.390},{5.341,2.330,-1.407,1.341}}
+    {3.778,2.639,-1.25,1.681},{5.203,2.363,-1.429,1.390},{5.339,2.193,-1.261,1.228}}
 local crestFrames={}
 local function crestStyle(unit)
     TisteltiJourneyDB.crests=TisteltiJourneyDB.crests or {}
@@ -164,11 +164,54 @@ function ui.rankArt(rank)
     return ("|TInterface\\\\AddOns\\\\TisteltiGuild\\\\Media\\\\Honor%d:26:26:0:0:64:64:0:64:0:64:%d:%d:%d|t"):format(
         emblem,math.floor(255*c[2]),math.floor(255*c[3]),math.floor(255*c[4]))
 end
-function ui.toggleCrestMode(unit)
-    local style=crestStyle(unit)
-    if style.emblem==automatic then style.emblem=style.manual or 0
-    else style.manual=style.emblem style.emblem=automatic end
-    ui.applyCrests()
+local function frameFile(emblem,color)
+    local directory="Interface\\AddOns\\TisteltiGuild\\Media\\"
+    if color>1 then return directory.."Acabados\\R"..emblem.."_"..color end
+    return directory.."Retrato"..emblem
+end
+local goals={
+    {"Original",0,"Disponible desde el inicio"},
+    {"Oro",5,"Derrota a 5 jefes en expediciones registradas"},
+    {"Plata",5,"Completa 5 campos de batalla"},
+    {"Carmesí",25,"Participa en 25 bajas honorables en mundo abierto"}}
+function ui.recordFrameGoals(db,who)
+    local journal=TisteltiJourneyDB
+    if not journal or not who then return end
+    local progress=journal.frameProgress or {}
+    journal.frameProgress=progress
+    local stats=(db.stats or {})[who]
+    local bosses=stats and tonumber(stats.body:match("^%d+,(%d+)"))
+    local bg,world=0,0
+    for _,rows in pairs(db.seasons or {}) do
+        local r=rows[who]
+        if r then bg=bg+(r.bg or 0) world=world+(r.world or 0) end
+    end
+    progress[2]=math.max(progress[2] or 0,bosses or 0)
+    progress[3]=math.max(progress[3] or 0,bg,#(journal.bgHistory or {}))
+    progress[4]=math.max(progress[4] or 0,world)
+    progress.merit=math.max(progress.merit or 0,ui.totalMerit(db,who) or 0,(journal.merit or {}).total or 0)
+end
+local function availableColor(i)
+    return i==1 or ((TisteltiJourneyDB.frameProgress or {})[i] or 0)>=goals[i][2]
+end
+local function playerTier()
+    local progress=TisteltiJourneyDB.frameProgress or {}
+    return math.max(ui.honorRank(progress.merit) or 0,ui.unitGuildRank("player") or 0)
+end
+function ui.frameAchievements()
+    local cards={}
+    local progress=TisteltiJourneyDB.frameProgress or {}
+    for i,goal in ipairs(goals) do
+        local count=math.min(progress[i] or 0,goal[2])
+        cards[#cards+1]={title="Acabado · "..goal[1],text=goal[3].."\n"..(availableColor(i) and "Desbloqueado" or count.." / "..goal[2]),
+            icon=frameFile(1,i),artWidth=52}
+    end
+    local tier=playerTier()
+    for i,rank in ipairs(ui.meritRanks) do
+        cards[#cards+1]={title=rank[2].." · "..motifs[i],text="Marco de retrato · "..rank[1].." de mérito acumulado\n"..
+            (tier>=i and "Desbloqueado" or (progress.merit or 0).." / "..rank[1]),icon=frameFile(i,1),artWidth=geometry[i][1]/geometry[i][2]*46}
+    end
+    return cards
 end
 function ui.guildCrestCards(db,change)
     local cards={}
@@ -182,8 +225,8 @@ function ui.guildCrestCards(db,change)
                 change(code:sub(1,i-1)..("%X%d"):format(e,c)..code:sub(i+2))
             end
             cards[tier]={title=(label:match("|t (.+)") or label),text=motifs[emblem].." · "..crestColors[color][1],
-                icon="Interface\\AddOns\\TisteltiGuild\\Media\\Retrato"..emblem,tint=crestColors[color],
-                actions=change and {{"Cambiar escudo",function() edit(emblem%(tier==15 and 15 or 14)+1,color) end},
+                icon=frameFile(emblem,color),artWidth=46*geometry[emblem][1]/geometry[emblem][2],
+                actions=change and {{"Cambiar escudo",function() edit(emblem%tier+1,color) end},
                                     {"Cambiar color",function() edit(emblem,color%#crestColors+1) end}} or nil}
         end
     end
@@ -191,13 +234,13 @@ function ui.guildCrestCards(db,change)
 end
 local function resolveCrest(unit,style)
     if style.emblem~=automatic then
-        if style.emblem==15 and ui.unitGuildRank(unit)~=15 then return 0,style.color end
-        return style.emblem,style.color
+        local unlocked=playerTier()
+        return style.emblem<=unlocked and style.emblem or 0,availableColor(style.color) and style.color or 1
     end
-    local rank=ui.unitGuildRank(unit)
-    if rank then
+    local rank=unit=="player" and playerTier() or ui.unitGuildRank(unit)
+    if rank and rank>0 then
         local emblem,color=guildDesign(ui.guildState(),rank)
-        return emblem==15 and rank<15 and rank or emblem,color
+        return emblem<=rank and emblem or rank,availableColor(color) and color or 1
     end
     return 0,1
 end
@@ -239,24 +282,36 @@ function ui.applyCrests()
                 local target=unit=="target"
                 tex:SetPoint(target and "TOPRIGHT" or "TOPLEFT",portrait,"CENTER",(target and -1 or 1)*width*g[3],height*g[4])
                 if unit=="target" then tex:SetTexCoord(1,0,0,1) else tex:SetTexCoord(0,1,0,1) end
-                local c=crestColors[color]
-                tex:SetTexture("Interface\\AddOns\\TisteltiGuild\\Media\\Retrato"..emblem)
-                tex:SetVertexColor(c[2],c[3],c[4]) tex:Show()
+                tex:SetTexture(frameFile(emblem,color))
+                tex:SetVertexColor(1,1,1) tex:Show()
             elseif tex then tex:Hide() end
         end
     end
 end
-function ui.crestCard(unit,refresh)
+function ui.frameChoices(unit,refresh)
     local style=crestStyle(unit)
     local emblem,color=resolveCrest(unit,style)
-    local c=crestColors[color]
-    local label=style.emblem==automatic and "Rango de hermandad" or (emblem==0 and "Sin escudo" or "Escudo "..emblem)
-    local actions={{"Cambiar escudo",function() style.emblem=(emblem+1)%(ui.unitGuildRank(unit)==15 and automatic or 15) ui.applyCrests() refresh() end}}
-    if style.emblem~=automatic and emblem>0 then
-        actions[2]={"Cambiar color",function() style.color=style.color%#crestColors+1 ui.applyCrests() refresh() end}
-    elseif style.emblem~=automatic then
-        actions[2]={"Usar rango",function() style.emblem=automatic ui.applyCrests() refresh() end}
+    local function choose(e,c)
+        style.emblem,style.color=e,c
+        ui.applyCrests() refresh()
     end
-    return {title=unit=="player" and "Mi marco" or "Marco del objetivo",text=label..(style.emblem==automatic and emblem>0 and " · "..motifs[emblem] or "").." · "..c[1],
-        icon=emblem>0 and "Interface\\AddOns\\TisteltiGuild\\Media\\Retrato"..emblem or nil,tint=c,actions=actions}
+    local cards={{title="Según el rango",text="Heráldica de la hermandad",
+        actions={{style.emblem==automatic and "Seleccionado" or "Usar rango",function() choose(automatic,1) end}}}}
+    for i=1,playerTier() do
+        local frame=i
+        cards[#cards+1]={title=motifs[i],text=ui.meritRanks[i][2],icon=frameFile(i,color),artWidth=46*geometry[i][1]/geometry[i][2],
+            actions={{style.emblem==i and "Seleccionado" or "Equipar",function() choose(frame,color) end}}}
+    end
+    if emblem>0 and emblem<=playerTier() then
+        for i,goal in ipairs(goals) do
+            if availableColor(i) then
+                local finish=i
+                cards[#cards+1]={title="Acabado · "..goal[1],text=motifs[emblem],icon=frameFile(emblem,i),artWidth=46*geometry[emblem][1]/geometry[emblem][2],
+                    actions={{color==i and "En uso" or "Aplicar",function()
+                        if emblem<=playerTier() then choose(emblem,finish) end
+                    end}}}
+            end
+        end
+    end
+    return cards
 end

@@ -293,10 +293,33 @@ function ui.wishHelp(id,sources)
     local trade=({[0]="Se puede comerciar",[1]="Ligado al recoger",[2]="Se puede pasar antes de equiparlo",[3]="Se puede pasar antes de usarlo",[4]="Objeto de misión"})[bind] or "Comprueba la vinculación antes de pasarlo"
     return trade..(#list>0 and (" · "..table.concat(list," / ")) or "")
 end
+local specRoles={["Protección"]="TANK",Protection="TANK",Guardian="TANK",["Guardián"]="TANK",
+    Restoration="HEALER",["Restauración"]="HEALER",Discipline="HEALER",Disciplina="HEALER",
+    Holy="HEALER",Sagrado="HEALER",Sagrada="HEALER",Balance="DAMAGER",Equilibrio="DAMAGER"}
+local damageClasses={MAGE=true,HUNTER=true,ROGUE=true,WARLOCK=true}
+local tankClasses={DRUID=true,WARRIOR=true,PALADIN=true}
+function ui.primaryRole(db,who,groupRole,ownSnapshot)
+    local choice=not ownSnapshot and (db.localRoleChoices or {})[who]
+    if choice then return choice end
+    local member=(db.members or {})[who]
+    if member and member.primary then return groupRole end
+    local spec=(db.specs or {})[who]
+    if specRoles[spec] then return specRoles[spec] end
+    local class=(db.classes or {})[who]
+    if damageClasses[class] then return "DAMAGER" end
+    if groupRole=="TANK" or groupRole=="HEALER" then return groupRole end
+    if tankClasses[class] and C_Item and C_Item.GetItemStats then
+        for id in ((db.gear or {})[who] or ""):gmatch("%d+=(%d+)") do
+            local stats=C_Item.GetItemStats("item:"..id) or {}
+            if (stats.ITEM_MOD_DEFENSE_SKILL_RATING_SHORT or 0)>0 or (stats.ITEM_MOD_BLOCK_VALUE_SHORT or 0)>0 then return "TANK" end
+        end
+    end
+end
 function ui.suggestLoot(db,who,me)
     local member=(db.members or {})[who]
     local level,role
     if member then level,role=member.body:match("^(%d+);([^;]*)") end
+    role=ui.primaryRole(db,who,role)
     level=tonumber(level)
     local class=(db.classes or {})[who]
     local gear=(db.gear or {})[who]
