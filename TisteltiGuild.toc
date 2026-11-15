@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: TisteltiGuild
 ## Notes: Grupo, profesiones, encargos, equipo y diario de aventuras.
-## Version: 0.12.0
+## Version: 0.12.1
 ## SavedVariables: TisteltiGuildDB
 ## SavedVariablesPerCharacter: TisteltiJourneyDB
 ## OptionalDeps: DiarioGuild, Auctionator

@@ -211,7 +211,7 @@ local function portraitFor(unit,host)
 end
 function ui.applyCrests()
     if not TisteltiJourneyDB then return end
-    if TisteltiJourneyDB.hideRankFrames then
+    if TisteltiJourneyDB.hideRankFrames~=false then
         for _,texture in pairs(crestFrames) do texture:Hide() end
         return
     end

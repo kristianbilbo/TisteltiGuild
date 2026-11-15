@@ -887,6 +887,7 @@ refresh=function()
         end
     end
     input:SetShown(tab==14 or tab==16)
+    if window.rankFrameCheck then window.rankFrameCheck:Hide() end
     if window.orderFilter then window.orderFilter:Hide() end
     for _,row in ipairs(window.orderRows or {}) do row:Hide() end
     listing:Show()
@@ -1027,11 +1028,23 @@ refresh=function()
         drawCards(ui.guildCrestCards(db,edit),2)
         return
     elseif tab==22 then
-        hint:SetText("Elige el escudo y el color de cada marco.")
-        action(3,TisteltiJourneyDB.hideRankFrames and "Marcos: ocultos" or "Marcos: visibles",function()
-            TisteltiJourneyDB.hideRankFrames=not TisteltiJourneyDB.hideRankFrames
-            ui.applyCrests() refresh()
-        end)
+        hint:SetText("")
+        if not window.rankFrameCheck then
+            local check=CreateFrame("CheckButton",nil,window,"UICheckButtonTemplate")
+            check:SetSize(24,24)
+            check:SetPoint("LEFT",hint,"LEFT")
+            local caption=check:CreateFontString(nil,"OVERLAY","GameFontHighlight")
+            caption:SetPoint("LEFT",check,"RIGHT",3,0)
+            caption:SetText("Mostrar marcos de rango")
+            check:SetHitRectInsets(0,-caption:GetStringWidth()-6,0,0)
+            check:SetScript("OnClick",function(self)
+                TisteltiJourneyDB.hideRankFrames=not self:GetChecked()
+                ui.applyCrests()
+            end)
+            window.rankFrameCheck=check
+        end
+        window.rankFrameCheck:SetChecked(TisteltiJourneyDB.hideRankFrames==false)
+        window.rankFrameCheck:Show()
         action(1,"Rango / manual · Yo",function() ui.toggleCrestMode("player") refresh() end)
         action(2,"Rango / manual · Objetivo",function() ui.toggleCrestMode("target") refresh() end)
         drawCards({ui.crestCard("player",refresh),ui.crestCard("target",refresh)},2)

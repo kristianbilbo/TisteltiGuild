@@ -85,6 +85,9 @@ ui.unitGuildRank=function() return 15 end
 ui.guildState=function() return {} end
 InCombatLockdown=function() return false end
 ui.applyCrests()
+assert(not shown)
+TisteltiJourneyDB.hideRankFrames=false
+ui.applyCrests()
 assert(shown and TisteltiJourneyDB.crests.player.emblem==16)
 TisteltiJourneyDB.hideRankFrames=true
 InCombatLockdown=function() return true end

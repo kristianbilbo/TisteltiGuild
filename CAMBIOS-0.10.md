@@ -1,3 +1,7 @@
+# TisteltiGuild 0.12.1
+
+- La casilla «Mostrar marcos de rango» aparece desmarcada por defecto en Ajustes → Diseñar escudo. La elección se guarda por personaje y el mérito sigue contando.
+
 # TisteltiGuild 0.12.0
 
 - Quince marcos de mérito de hermandad. Gran mariscal lleva el león de la Alianza y Señor del Vuelo, el dragón de bronce.
