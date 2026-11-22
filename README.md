@@ -1,8 +1,8 @@
 # TisteltiGuild
 
-Addon para WoW Forever (interfaz 16001). Versión actual **0.13.0**.
+Addon para WoW Forever (interfaz 16001). Versión actual **0.13.1**.
 
-La versión 0.10.4 corrige errores al faltar temporalmente el reino durante cargas o traslados. Se conserva el último contexto válido o se usa uno temporal en memoria, sin crear perfiles persistentes con identidad incompleta. Las actualizaciones esperan a que vuelva a estar disponible el reino.
+La versión 0.13.1 permite abrir el panel cuando Forever devuelve un reino vacío o ausente. Reutiliza el ámbito histórico de los datos guardados si es único y conserva los apellidos de los personajes. Durante cargas espera a disponer de la identidad del personaje; no exige un nombre de reino. Corrección confirmada dentro del juego.
 
 Panel de grupo y hermandad, profesiones, encargos, equipo y diario de aventuras.
 

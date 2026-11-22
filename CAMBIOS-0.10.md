@@ -1,3 +1,10 @@
+# TisteltiGuild 0.13.1
+
+- Corregido el panel que no abría cuando Forever devolvía un reino vacío o ausente.
+- Se conserva el ámbito histórico de los datos guardados y la identificación por nombre y apellido.
+- Equipo y mensajes de hermandad también toleran la ausencia del reino.
+- Apertura comprobada dentro del juego.
+
 # TisteltiGuild 0.13.0
 
 - Mi personaje incorpora Logros con los requisitos, el progreso y las recompensas de marcos y acabados. En Ajustes puedes equipar los marcos desbloqueados.

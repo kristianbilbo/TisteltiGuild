@@ -140,7 +140,7 @@ function ui.gear(parent,db,key,selected,refresh)
         if not UnitExists(token) then return end
         local name,realm=UnitFullName(token)
         if not name or (issecretvalue and (issecretvalue(name) or issecretvalue(realm))) then return end
-        local who=key(name.."-"..((realm and realm~="") and realm or GetNormalizedRealmName()))
+        local who=key(name.."-"..((realm and realm~="") and realm or ui.guildRealm()))
         ui.captureGearPortrait(db,who,token)
     end
     unit("player")

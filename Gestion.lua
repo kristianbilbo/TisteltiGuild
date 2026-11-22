@@ -5,10 +5,26 @@ local window, listing, input, hint, title, actions
 local tab, offset, rows = 10, 0, {}
 local prefix = "DiarioGuild2"
 local names = {"Grupo", "Profesiones", "Encargos", "Equipo", "Aventuras", "Retos", "Banco", "Materiales", "Calculadora de materiales", "Inicio", "Perfil", "Objetivos de equipo", "Carrito", "Buscar botín", "PvP", "Calculadora PvP", "Ajustes", "Mi perfil", "Bajas en Azeroth", "Mi JcJ","Inventario","Diseñar escudo","Heráldica","Logros"}
+-- Forever puede devolver un reino vacío incluso después de entrar al mundo.
+-- Reutiliza el ámbito histórico sin modificar ni combinar perfiles guardados.
+local function guildRealm()
+    local realm=GetNormalizedRealmName and GetNormalizedRealmName()
+    if not (issecretvalue and issecretvalue(realm)) and type(realm)=="string" and realm~="" then return realm end
+    local historical
+    for key in pairs(TisteltiGuildDB or {}) do
+        local candidate=type(key)=="string" and key:match("^([^/]+)/[^/]+/.+$")
+        if candidate then
+            if historical and historical~=candidate then return "Forever" end
+            historical=candidate
+        end
+    end
+    return historical or "Forever"
+end
+ui.guildRealm=guildRealm
 -- Forever guarda el apellido en UnitFullName, pero el canal lo separa con un guion.
 local function artisanKey(who)
     if not who then return end
-    local realm=GetNormalizedRealmName()
+    local realm=guildRealm()
     local full,suffix=who:match("^([^-]+)%-(.+)$")
     if not full then full,suffix=who,realm end
     if suffix==realm then
@@ -42,7 +58,8 @@ local function realmName(unit)
     if not UnitExists(unit) then return end
     local name, realm = UnitFullName(unit)
     if not name or (issecretvalue and (issecretvalue(name) or issecretvalue(realm))) then return end
-    realm=(realm and realm~="") and realm or GetNormalizedRealmName()
+    if name=="" then return end
+    realm=(realm and realm~="") and realm or guildRealm()
     if not realm or realm=="" then return end
     return name.."-"..realm
 end
@@ -73,11 +90,11 @@ end
 local lastState,waitingState
 local function state()
     local guild,_,_,realm = GetGuildInfo("player")
-    local currentRealm=GetNormalizedRealmName()
+    local currentRealm=guildRealm()
     local faction=UnitFactionGroup("player")
     if not currentRealm or currentRealm=="" or not faction or not realmName("player") then
-        -- Durante cargas/traslados el reino puede ser nil. No crear perfiles
-        -- persistentes con identidad incompleta ni migrar las claves guardadas.
+        -- Durante cargas/traslados puede faltar la identidad del personaje.
+        -- No crear perfiles persistentes ni migrar claves con datos incompletos.
         waitingState=waitingState or {recipes={},orders={},goals={},wishes={},share=false}
         return lastState or waitingState
     end
@@ -92,8 +109,7 @@ local function state()
 end
 ui.guildState=state
 local function available()
-    local realm=GetNormalizedRealmName()
-    return not InCombatLockdown() and type(realm)=="string" and realm~=""
+    return not InCombatLockdown() and realmName("player")~=nil and UnitFactionGroup("player")~=nil
 end
 local function value() return strtrim(input:GetText() or "") end
 local function line(s) rows[#rows+1]=s end
@@ -146,7 +162,7 @@ local function recipeTick()
 end
 local function receiveRecipe(msg,ch,who)
     if ch~="GUILD" or type(who)~="string" then return end
-    if not who:find("-",1,true) then who=who.."-"..GetNormalizedRealmName() end
+    if not who:find("-",1,true) then who=who.."-"..guildRealm() end
     who=artisanKey(who)
     if who==artisanKey(realmName("player")) then return end
     if msg=="?" then
@@ -1495,7 +1511,7 @@ local buckets={O="orders",G="goals",W="wishes",T="trips"}
 local lastGearReply=-5
 local function receive(p,msg,ch,sender)
     if p~=prefix or ch~="GUILD" or not available() or not state().share or #msg>245 then return end
-    if not sender:find("-",1,true) then sender=sender.."-"..GetNormalizedRealmName() end
+    if not sender:find("-",1,true) then sender=sender.."-"..guildRealm() end
     if artisanKey(sender)==artisanKey(realmName("player")) then return end
     local kind,id,body=msg:match("^([PROGWDTJQASEFHCVXYZKNUBL])\t([^\t]+)\t(.+)$")
     if not kind then return end
@@ -1750,7 +1766,7 @@ events:SetScript("OnEvent",function(_,event,...)
         end
         local id,target,recipe=msg:match("^(%d+%-%d+)\t([^\t]+)\t([^\t]+)$")
         if id then
-            if not who:find("-",1,true) then who=who.."-"..GetNormalizedRealmName() end
+            if not who:find("-",1,true) then who=who.."-"..guildRealm() end
             local db=state()
             who=artisanKey(who)
             local key=who..":"..id
