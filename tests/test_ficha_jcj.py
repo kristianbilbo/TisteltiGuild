@@ -16,7 +16,7 @@ local phase='none'
 IsInInstance=function() return phase=='pvp',phase end
 GetRealZoneText=function() return 'Garganta Grito de Guerra' end
 UnitGUID=function() return 'Jugador-1' end
-GetPVPLifetimeStats=function() return 19,2 end
+GetPVPLifetimeStats=function() return 19,2,0 end
 local info={killingBlows=3,honorableKills=12,deaths=2,damageDone=300,healingDone=100,
     stats={{name='Banderas devueltas',pvpStatValue=1}}}
 C_PvP={GetScoreInfoByPlayerGuid=function() return info end}

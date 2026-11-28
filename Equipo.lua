@@ -52,6 +52,7 @@ local function paintPortrait(card,db,who)
         end
     end
 end
+ui.paintGuildPortrait=paintPortrait
 local SLOT_NAMES={"Cabeza","Cuello","Hombros","Camisa","Pecho","Cintura","Piernas","Pies","Muñecas","Manos","Anillo","Anillo","Abalorio","Abalorio","Espalda","Mano principal","Mano secundaria","A distancia","Tabardo"}
 local function panel(frame)
     frame:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
@@ -295,14 +296,19 @@ function ui.wishHelp(id,sources)
 end
 local specRoles={["Protección"]="TANK",Protection="TANK",Guardian="TANK",["Guardián"]="TANK",
     Restoration="HEALER",["Restauración"]="HEALER",Discipline="HEALER",Disciplina="HEALER",
-    Holy="HEALER",Sagrado="HEALER",Sagrada="HEALER",Balance="DAMAGER",Equilibrio="DAMAGER"}
+    Holy="HEALER",Sagrado="HEALER",Sagrada="HEALER",Balance="DAMAGER",Equilibrio="DAMAGER",
+    Elemental="DAMAGER",Enhancement="DAMAGER",Mejora="DAMAGER",Feral="DAMAGER",
+    Retribution="DAMAGER",["Reprensión"]="DAMAGER",Shadow="DAMAGER",Sombras="DAMAGER"}
 local damageClasses={MAGE=true,HUNTER=true,ROGUE=true,WARLOCK=true}
 local tankClasses={DRUID=true,WARRIOR=true,PALADIN=true}
 function ui.primaryRole(db,who,groupRole,ownSnapshot)
     local choice=not ownSnapshot and (db.localRoleChoices or {})[who]
     if choice then return choice end
     local member=(db.members or {})[who]
-    if member and member.primary then return groupRole end
+    if member and member.primary then
+        local saved=member.body and member.body:match("^%d+;([^;]*)")
+        if saved=="TANK" or saved=="HEALER" or saved=="DAMAGER" then return saved end
+    end
     local spec=(db.specs or {})[who]
     if specRoles[spec] then return specRoles[spec] end
     local class=(db.classes or {})[who]
@@ -329,13 +335,33 @@ function ui.suggestLoot(db,who,me)
     for slot,id in (gear or ""):gmatch("(%d+)=(%d+)") do worn[tonumber(slot)]=tonumber(id) end
     local armor=armorLimit[class] or 1
     if level<40 and armor>=3 then armor=armor-1 end
-    local stat=role=="HEALER" and "INTELLECT" or primaryStat[class]
+    local spec=(db.specs or {})[who]
+    local caster=spec=="Balance" or spec=="Equilibrio" or spec=="Elemental"
+    local stat=(role=="HEALER" or caster) and "INTELLECT" or primaryStat[class]
+    if role~="HEALER" then
+        if class=="DRUID" and (spec=="Feral" or role=="TANK") then stat="AGILITY" end
+        if class=="SHAMAN" and (spec=="Enhancement" or spec=="Mejora") then stat="STRENGTH" end
+    end
+    if not stat then return {},"Falta confirmar la especialización o el rol para valorar los atributos." end
+    local function relevant(id)
+        local stats=C_Item.GetItemStats and C_Item.GetItemStats("item:"..id) or {}
+        local total=0
+        for _,key in ipairs({"STRENGTH","AGILITY","INTELLECT"}) do total=total+(stats["ITEM_MOD_"..key.."_SHORT"] or 0) end
+        if total==0 then return true end
+        if stat=="INTELLECT" then
+            return (stats.ITEM_MOD_INTELLECT_SHORT or 0)>0 or (stats.ITEM_MOD_SPELL_POWER_SHORT or 0)>0
+        end
+        return (stats.ITEM_MOD_STRENGTH_SHORT or 0)+(stats.ITEM_MOD_AGILITY_SHORT or 0)>0
+    end
     local function score(id,ilvl)
         local stats=C_Item.GetItemStats and C_Item.GetItemStats("item:"..id) or {}
-        return ilvl+(stat and (stats["ITEM_MOD_"..stat.."_SHORT"] or 0) or 0)+(stats.ITEM_MOD_STAMINA_SHORT or 0)*(role=="TANK" and 1 or .25)
+        local secondary=stat=="STRENGTH" and "AGILITY" or stat=="AGILITY" and "STRENGTH"
+        return ilvl+(stats["ITEM_MOD_"..stat.."_SHORT"] or 0)+
+            (secondary and (stats["ITEM_MOD_"..secondary.."_SHORT"] or 0)*.4 or 0)+
+            (stats.ITEM_MOD_STAMINA_SHORT or 0)*(role=="TANK" and 1 or .25)
     end
     visitSources(db,function(id,source,range)
-        if not id or seen[id] then return end
+        if not id or seen[id] or not relevant(id) then return end
         local lo,hi=tostring(range):match("(%d+)%D+(%d+)")
         if lo and (level<tonumber(lo) or level>tonumber(hi)+4) then return end
         local name,link,_,ilvl,required,_,_,_,loc,_,_,kind,sub=C_Item.GetItemInfo(id)
@@ -366,7 +392,7 @@ function ui.suggestLoot(db,who,me)
         for _,id in pairs(worn) do owned[id]=true end
         local journal=ForeverDungeonJournal_NS
         for _,v in ipairs(ui.guildLootGuide or {}) do
-            if level>=v[5] and level<=v[6]+2 and not seen[v[1]] and not owned[v[1]] and v[7]<=armor then
+            if level>=v[5] and level<=v[6]+2 and not seen[v[1]] and not owned[v[1]] and v[7]<=armor and relevant(v[1]) then
                 local name,_,_,_,req=C_Item.GetItemInfo(v[1])
                 if not req or req<=level then
                     seen[v[1]]=true

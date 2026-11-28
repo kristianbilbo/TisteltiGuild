@@ -101,9 +101,18 @@ function ui.guildNavStyle(button,style,selected)
     label:SetShadowOffset(1,-1)
 end
 
+local validProfessionIDs={[129]=true,[164]=true,[165]=true,[171]=true,[182]=true,[185]=true,[186]=true,[197]=true,[202]=true,[333]=true,[356]=true,[393]=true}
+local validProfessionNames={
+    Alquimia=true,Desuello=true,Desollar=true,Encantamiento=true,["Herrería"]=true,["Herboristería"]=true,
+    ["Botánica"]=true,["Ingeniería"]=true,["Minería"]=true,["Peletería"]=true,Costura=true,["Sastrería"]=true,
+    Cocina=true,Pesca=true,["Primeros auxilios"]=true,
+    Alchemy=true,Enchanting=true,Blacksmithing=true,Engineering=true,Mining=true,Leatherworking=true,
+    Tailoring=true,Cooking=true,Fishing=true,Skinning=true,Herbalism=true,["First Aid"]=true,
+}
 function ui.hasProfession(r)
     local id=tonumber(r.professionID)
-    return id~=755 and id~=773 and r.prof~="Joyería" and r.prof~="Inscripción" and r.prof~="Jewelcrafting" and r.prof~="Inscription"
+    if id and id>0 then return validProfessionIDs[id]==true end
+    return validProfessionNames[r.prof]==true
 end
 
 local crestColors={{"Original",1,1,1},{"Oro",1,.83,.45},{"Plata",.76,.88,1},{"Carmesí",1,.52,.52}}

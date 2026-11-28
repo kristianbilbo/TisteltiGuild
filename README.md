@@ -1,6 +1,18 @@
 # TisteltiGuild
 
-Addon para WoW Forever (interfaz 16001). Versión actual **0.13.1**.
+Addon para WoW Forever (interfaz 16001). Versión actual **0.13.2**.
+
+La versión 0.13.2 corrige el registro PvP durante combate, conserva la referencia de HK al hacer `/reload` y evita que los mensajes antiguos V/Z sobrescriban una ficha U fechada. Los contadores ausentes se muestran como desconocidos; los marcadores finales y el mérito no se duplican al recargar o repetir eventos. Se mantienen los datos guardados y los rangos obtenidos: no se inventan ni reconstruyen HK históricas sin información suficiente.
+
+Buscar botín utiliza tarjetas opacas con icono, color de calidad, procedencia y valoración separadas. Las estimaciones tienen en cuenta clase, rol, especializaciones híbridas y armadura por nivel; los candidatos del catálogo sin comparación confirmada se identifican expresamente. Compañeros muestra retratos disponibles, nombre con color de clase, nivel, rol, conexión y accesos a perfil, equipo y objetivos. Repartir materiales diferencia destinatarios recomendados, favoritos, recetas aprendidas y pendientes. Se conservan los paisajes y la estética de la Alianza.
+
+## Comprobación de 0.13.2
+
+Ejecuta `python tests/run_all.py` con Python y `lupa` disponibles. Ejecuta las ocho suites Python y la prueba de reino vacío en Lua 5.1, incluida comprobación de sintaxis de todos los módulos. Las regresiones cubren HK durante combate, reload, cambios de temporada, reinicios temporales de contadores, marcadores parciales/finales, mensajes U/V/Z duplicados o desordenados, roles híbridos y reutilización de tarjetas. Los marcos de interfaz se simulan; queda pendiente confirmar la presentación y un intercambio entre dos clientes dentro de WoW Forever.
+
+Compatibilidad de estadísticas: las firmas modernas y antiguas no asignan siempre el mismo significado al segundo resultado de las API de honor. La ficha no presenta el rango máximo como bajas deshonrosas ni las deshonrosas de ayer como honor. Referencia: [documentación de API de Blizzard, PlayerScript](https://github.com/Gethe/wow-ui-source/blob/live/Interface/AddOns/Blizzard_APIDocumentationGenerated/PlayerScriptDocumentation.lua).
+
+Sincronización previa a esta versión: revisados `origin/main`, todas las ramas remotas, las solicitudes de cambio de `ivanlod3` y los forks del repositorio el 28/11/2026. No había cambios nuevos de Iván disponibles para integrar ni pendientes identificados. Se incorporan y comprueban los cambios locales preexistentes de Profesiones y Tema, corrigiendo su sintaxis Lua 5.1 y el control de los desplegables.
 
 La versión 0.13.1 permite abrir el panel cuando Forever devuelve un reino vacío o ausente. Reutiliza el ámbito histórico de los datos guardados si es único y conserva los apellidos de los personajes. Durante cargas espera a disponer de la identidad del personaje; no exige un nombre de reino. Corrección confirmada dentro del juego.
 

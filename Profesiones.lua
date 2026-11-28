@@ -75,6 +75,7 @@ function ui.profileProfessions(db,who)
     return table.concat(list,", ")
 end
 local panel, selected, chosen, profession, query
+local recipeState="learned"
 
 local function icon(id) return "|T"..(id or 134400)..":18:18|t " end
 local function sorted(set)
@@ -84,10 +85,11 @@ local function sorted(set)
     return list
 end
 
-local function list(parent,x,width)
-    ui.guildSurface(parent,x-3,-29,width+6,328,.58)
+local function list(parent,x,width,top)
+    top=top or -29
+    ui.guildSurface(parent,x-3,top+4,width+6,328,.58)
     local sc=CreateFrame("ScrollFrame",nil,parent,"UIPanelScrollFrameTemplate")
-    sc:SetPoint("TOPLEFT",x,-33)
+    sc:SetPoint("TOPLEFT",x,top)
     sc:SetSize(width,320)
     local child=CreateFrame("Frame",nil,sc)
     child:SetSize(width,1)
@@ -125,19 +127,31 @@ function ui.craft(parent,db,selfName,search,refresh,order,calculator)
         panel=CreateFrame("Frame",nil,parent)
         panel:SetPoint("TOPLEFT",14,-106)
         panel:SetSize(906,385)
-        panel.person=ui.button(panel)
-        panel.person:SetSize(220,24)
-        panel.person:SetPoint("TOPLEFT")
+        panel.person=CreateFrame("Frame",nil,panel,"UIDropDownMenuTemplate")
+        panel.person:SetPoint("TOPLEFT",-16,8)
+        UIDropDownMenu_SetWidth(panel.person,190)
         panel.book=ui.button(panel)
-        panel.book:SetSize(160,24)
-        panel.book:SetPoint("TOPLEFT",230,0)
+        panel.book:SetSize(145,22)
+        panel.book:SetPoint("TOPLEFT",0,-363)
         panel.book:SetText("Abrir mi libro de oficio")
         panel.prof=list(panel,0,145)
-        panel.rec=list(panel,178,295)
+        panel.rec=list(panel,178,295,-58)
         panel.detail=list(panel,510,350)
-        panel.maker=ui.button(panel)
-        panel.maker:SetSize(350,24)
-        panel.maker:SetPoint("TOPLEFT",510,0)
+        panel.maker=CreateFrame("Frame",nil,panel,"UIDropDownMenuTemplate")
+        panel.maker:SetPoint("TOPLEFT",494,8)
+        UIDropDownMenu_SetWidth(panel.maker,320)
+        panel.learned=CreateFrame("CheckButton",nil,panel,"UIRadioButtonTemplate")
+        panel.learned:SetPoint("TOPLEFT",178,-3)
+        panel.learned.text=panel.learned:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+        panel.learned.text:SetPoint("LEFT",panel.learned,"RIGHT",2,0)
+        panel.learned.text:SetText("Aprendidas")
+        panel.unlearned=CreateFrame("CheckButton",nil,panel,"UIRadioButtonTemplate")
+        panel.unlearned:SetPoint("TOPLEFT",310,-3)
+        panel.unlearned.text=panel.unlearned:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+        panel.unlearned.text:SetPoint("LEFT",panel.unlearned,"RIGHT",2,0)
+        panel.unlearned.text:SetText("Por aprender")
+        panel.learned:SetScript("OnClick",function() recipeState="learned" refresh() end)
+        panel.unlearned:SetScript("OnClick",function() recipeState="unlearned" refresh() end)
         panel.add=ui.button(panel)
         panel.add:SetSize(350,26)
         panel.add:SetPoint("TOPLEFT",510,-360)
@@ -151,20 +165,30 @@ function ui.craft(parent,db,selfName,search,refresh,order,calculator)
     local people,all,known,items={},{},{},{}
     people[selfName]=true
     for _,p in ipairs(base) do all[p]=true end
-    for _,r in pairs(db.recipes) do people[r.who]=true all[professionName(r)]=true end
+    for _,r in pairs(db.recipes) do
+        local name=professionName(r)
+        if name then people[r.who]=true all[name]=true end
+    end
     for who in pairs(db.members or {}) do people[who]=true end
     if selected and not people[selected] then selected=nil end
     local chars=sorted(people)
-    panel.person:SetText((selected and ui.short(selected) or "Toda la hermandad").."  >")
-    panel.person:SetScript("OnClick",function()
-        local nextIndex=1
-        for i,n in ipairs(chars) do if selected==n then nextIndex=i+1 break end end
-        selected=chars[nextIndex]
-        profession,chosen=nil,nil
-        refresh()
+    UIDropDownMenu_Initialize(panel.person,function(self,level)
+        local info=UIDropDownMenu_CreateInfo()
+        info.text="Toda la hermandad" info.value="" info.checked=not selected
+        info.func=function() selected=nil; profession,chosen=nil,nil; refresh() end
+        UIDropDownMenu_AddButton(info,level)
+        for _,char in ipairs(chars) do
+            local name=char
+            info=UIDropDownMenu_CreateInfo()
+            info.text=ui.short(name) info.value=name info.checked=selected==name
+            info.func=function() selected=name; profession,chosen=nil,nil; refresh() end
+            UIDropDownMenu_AddButton(info,level)
+        end
     end)
+    UIDropDownMenu_SetText(panel.person,selected and ui.short(selected) or "Toda la hermandad")
     for _,r in pairs(db.recipes) do
-        if not selected or r.who==selected then known[professionName(r)]=true end
+        local name=professionName(r)
+        if name and (not selected or r.who==selected) then known[name]=true end
     end
     local isKnown=IsSpellKnown or IsPlayerSpell
     if isKnown and (not selected or selected==selfName) then
@@ -186,7 +210,7 @@ function ui.craft(parent,db,selfName,search,refresh,order,calculator)
     end
     finish(panel.prof,#profs)
     for key,r in pairs(db.recipes) do
-        if professionName(r)==profession and (not selected or r.who==selected) then
+        if profession and professionName(r)==profession and (not selected or r.who==selected) then
             local item=items[r.name] or {who={},mats=""}
             local id=tonumber(key:match(":(%d+)$"))
             if not item.icon or id then item.icon=recipeIcon(r,id) end
@@ -201,15 +225,16 @@ function ui.craft(parent,db,selfName,search,refresh,order,calculator)
         end
     end
     local visible={}
+    panel.learned:SetChecked(recipeState=="learned")
+    panel.unlearned:SetChecked(recipeState=="unlearned")
     for name,item in pairs(items) do
         local haystack=name.." "..item.mats.." "..table.concat(sorted(item.who)," ")
-        if haystack:lower():find(search,1,true) then visible[name]=true end
+        local learned=next(item.who)~=nil
+        if learned==(recipeState=="learned") and haystack:lower():find(search,1,true) then visible[name]=true end
     end
     local recipes=sorted(visible)
     table.sort(recipes,function(a,b)
         local x,y=items[a],items[b]
-        local learnedX,learnedY=next(x.who)~=nil,next(y.who)~=nil
-        if learnedX~=learnedY then return learnedX end
         local ax,by=x.skill or -1,y.skill or -1
         if ax~=by then return ax>by end
         if x.order~=y.order then return x.order<y.order end
@@ -219,7 +244,7 @@ function ui.craft(parent,db,selfName,search,refresh,order,calculator)
     if query~=search then panel.rec.scroll:SetVerticalScroll(0) query=search end
     for i,n in ipairs(recipes) do
         local name=n
-        entry(panel.rec,i,icon(items[n].icon or ui.professionIcon(profession))..(items[n].skill and ("["..items[n].skill.."] ") or "")..n..(next(items[n].who) and "" or " · Por aprender"),true,n==chosen,function() chosen=name refresh() end)
+        entry(panel.rec,i,icon(items[n].icon or ui.professionIcon(profession))..(items[n].skill and ("["..items[n].skill.."] ") or "")..n,true,n==chosen,function() chosen=name refresh() end)
     end
     finish(panel.rec,#recipes)
     local item=items[chosen]
@@ -238,9 +263,19 @@ function ui.craft(parent,db,selfName,search,refresh,order,calculator)
     for i,who in ipairs(makers) do if who==panel.artisan then index=i break end end
     panel.artisan=makers[index]
     local target=panel.artisan
-    panel.maker:SetText(target and ("Artesano · "..ui.short(target)..(#makers>1 and "  ›" or "")) or "Sin artesano registrado")
-    panel.maker:SetEnabled(#makers>1)
-    panel.maker:SetScript("OnClick",function() panel.artisan=makers[index%#makers+1] refresh() end)
+    UIDropDownMenu_Initialize(panel.maker,function(self,level)
+        for _,maker in ipairs(makers) do
+            local name=maker
+            local info=UIDropDownMenu_CreateInfo()
+            info.text=ui.short(name) info.value=name info.checked=panel.artisan==name
+            info.func=function() panel.artisan=name refresh() end
+            UIDropDownMenu_AddButton(info,level)
+        end
+    end)
+    UIDropDownMenu_SetText(panel.maker,target and ("Artesano · "..ui.short(target)) or "Sin artesano registrado")
+    if #makers>1 then
+        if UIDropDownMenu_EnableDropDown then UIDropDownMenu_EnableDropDown(panel.maker) end
+    elseif UIDropDownMenu_DisableDropDown then UIDropDownMenu_DisableDropDown(panel.maker) end
     panel.add:SetEnabled(target~=nil)
     panel.add:SetScript("OnClick",function() if target then order(chosen,target,item.record,item.id) end end)
     local lines={}

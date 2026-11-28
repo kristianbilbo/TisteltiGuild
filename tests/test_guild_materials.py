@@ -172,7 +172,7 @@ local function frame()
  function f:CreateFontString() return frame() end
  function f:CreateTexture() return frame() end
  function f:GetWidth() return 28 end function f:GetHeight() return 28 end
- for _,k in ipairs({'SetPoint','SetSize','SetScrollChild','SetJustifyH','SetVerticalScroll','SetWidth','SetBackdropBorderColor','SetEnabled','SetDisabledFontObject','SetAlpha','ClearAllPoints','SetHeight','SetTexture','SetAllPoints','SetDesaturated','SetVertexColor','SetColorTexture','SetBlendMode'}) do f[k]=function() end end
+ for _,k in ipairs({'SetPoint','SetSize','SetScrollChild','SetJustifyH','SetVerticalScroll','SetWidth','SetBackdrop','SetBackdropColor','SetBackdropBorderColor','SetEnabled','SetDisabledFontObject','SetAlpha','ClearAllPoints','SetHeight','SetTexture','SetAllPoints','SetDesaturated','SetVertexColor','SetColorTexture','SetBlendMode'}) do f[k]=function() end end
  frames[#frames+1]=f return f
 end
 CreateFrame=frame ui.button=frame ui.short=function(s) return s end

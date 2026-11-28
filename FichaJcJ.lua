@@ -14,7 +14,7 @@ end
 
 local function number(v)
     v=visible(v)
-    if type(v)=="number" and v>=0 then return v end
+    if type(v)=="number" and v>=0 and v<math.huge then return v end
 end
 
 local function localScore()
@@ -62,7 +62,7 @@ function ui.trackBattleground(event)
     local elapsed=number(call(GetBattlefieldInstanceRunTime))
     local start=elapsed and time()-math.floor(elapsed/1000)
     local active=db.activeBG
-    if not active or active.zone~=zone or event=="PVP_MATCH_ACTIVE" or
+    if not active or active.zone~=zone or (event=="PVP_MATCH_ACTIVE" and active.complete) or
         (start and active.start and math.abs(start-active.start)>90 and (not active.complete or event=="PLAYER_ENTERING_WORLD")) then
         active={zone=zone,start=start}
         db.activeBG=active
@@ -129,8 +129,10 @@ function ui.personalPvP(line,season,db,me)
     end
     local hk,dhk
     if GetPVPLifetimeStats then
-        local ok,a,b=pcall(GetPVPLifetimeStats)
-        if ok then hk,dhk=number(a),number(b) end
+        local ok,a,b,c=pcall(GetPVPLifetimeStats)
+        -- En clientes modernos el segundo valor es el rango máximo, no DHK.
+        -- Sólo la firma clásica de tres valores identifica las deshonrosas.
+        if ok then hk,dhk=number(a),c~=nil and number(b) or nil end
     end
     line("Trayectoria",(hk or pending).." HK  ·  "..(dhk or pending).." deshonrosas")
     local won,lost=ui.pvpStatistic("duels"),ui.pvpStatistic("lost")
@@ -138,7 +140,7 @@ function ui.personalPvP(line,season,db,me)
     local today=number(call(GetPVPSessionStats))
     local yesterday,honor
     if GetPVPYesterdayStats then
-        local ok,k,h=pcall(GetPVPYesterdayStats)
+        local ok,k,_,h=pcall(GetPVPYesterdayStats)
         if ok then yesterday,honor=number(k),number(h) end
     end
     if today or yesterday then line("Honor reciente","Hoy "..(today or pending).." HK  ·  Ayer "..(yesterday or pending).." HK"..(honor and " / "..honor.." honor" or "")) end
@@ -154,7 +156,7 @@ function ui.personalPvP(line,season,db,me)
             for name,n in pairs(row.objectives or {}) do objectives[name]=(objectives[name] or 0)+n end
         end
     end
-    line("Campos de batalla",(r and r.bg or #matches).." jugados  ·  "..(sums.deaths or pending).." muertes registradas")
+    line("Campos de batalla",(r and r.bg or (#matches>0 and #matches) or pending).." jugados  ·  "..(#matches>0 and sums.deaths or pending).." muertes registradas")
     if #matches==0 then return end
     line("Combate en BG",(sums.kb or pending).." remates  ·  K/D "..ratio(sums.kb,sums.deaths)..
         "\nHK/D "..ratio(sums.hk,sums.deaths).."  ·  Remate "..ratio(sums.kb,sums.hk,100))

@@ -229,25 +229,28 @@ local function renderRecipients(db,id,refresh,context)
     for i,e in ipairs(entries) do
         local row=panel.recipients[i]
         if not row then
-            row=CreateFrame("Frame",nil,panel.detail)
+            row=CreateFrame("Frame",nil,panel.detail,"BackdropTemplate")
+            row:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
+            row:SetBackdropColor(.025,.045,.075,.96)
             row:SetWidth(505)
-            row.star=ui.button(row) row.star:SetSize(28,28) row.star:SetPoint("TOPLEFT",0,0)
+            row.star=ui.button(row) row.star:SetSize(28,28) row.star:SetPoint("TOPLEFT",8,-8)
             row.star.mark=row.star:CreateTexture(nil,"OVERLAY")
             row.star.mark:SetTexture("Interface\\COMMON\\ReputationStar")
             row.star.mark:SetSize(18,18) row.star.mark:SetPoint("CENTER")
             row.text=row:CreateFontString(nil,"OVERLAY","GameFontHighlight")
-            row.text:SetPoint("TOPLEFT",38,-2) row.text:SetWidth(465) row.text:SetJustifyH("LEFT")
+            row.text:SetPoint("TOPLEFT",46,-10) row.text:SetWidth(445) row.text:SetJustifyH("LEFT")
             panel.recipients[i]=row
         end
         local names={}
         for _,p in ipairs(professions(db,id)) do
             if e.professions[p] then names[#names+1]=tint(p,label(p),db) end
         end
-        local prefix=e.favorite and "Favorito: " or (i==1 and e.known>0 and "Sugerido: " or "")
+        local prefix=e.favorite and "|cffffd26aFavorito|r · " or (i==1 and e.known>0 and "|cff80dbadRecomendado|r · " or "")
+        row:SetBackdropBorderColor(e.favorite and .95 or .35,e.favorite and .74 or .46,e.favorite and .3 or .6,1)
         row.text:SetText(prefix..ui.short(e.who).." · "..table.concat(names,", ")..
-            "\n"..e.known.." aprendidas · "..e.future.." por aprender"..
+            "\n\n|cff80dbadAprendidas · "..e.known.."|r\n|cffffd26aPendientes · "..e.future.."|r"..
             (#e.examples>0 and ("\n"..table.concat(e.examples,", ")) or ""))
-        local height=math.max(30,row.text:GetStringHeight()+6)
+        local height=math.max(94,row.text:GetStringHeight()+24)
         row:SetHeight(height) row:ClearAllPoints() row:SetPoint("TOPLEFT",4,-top)
         row.star.mark:SetDesaturated(not e.favorite)
         row.star.mark:SetVertexColor(1,e.favorite and .82 or 1,e.favorite and .2 or 1,e.favorite and 1 or .35)

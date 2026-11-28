@@ -247,8 +247,15 @@ local function scan()
 end
 local queue={}
 local function send(kind,id,body)
-    if not state().share or not IsInGuild() or not C_ChatInfo or #queue>=120 then return end
+    if not state().share or not IsInGuild() or not C_ChatInfo then return end
     local msg=kind.."\t"..id.."\t"..body
+    if kind=="U" or kind=="V" or kind=="Z" then
+        local key=kind.."\t"..id.."\t"
+        for i,old in ipairs(queue) do
+            if old:sub(1,#key)==key then if #msg<=245 then queue[i]=msg end return end
+        end
+    end
+    if #queue>=120 then return end
     if #msg<=245 then queue[#queue+1]=msg end
 end
 
@@ -461,7 +468,7 @@ local function snapshot()
         ui.captureHonor(row)
         ui.applyCrests()
         send("U",who,ui.packHonor(season,row))
-        send("V",tostring(season),table.concat({row.hk or 0,row.bg or 0,row.duels or 0},","))
+        send("V",tostring(season),table.concat({row.hk or "-",row.bg or "-",row.duels or "-"},","))
         if row.world then send("Z",tostring(season),tostring(row.world)) end
     end
     local h=(TisteltiJourneyDB and TisteltiJourneyDB.history) or {}
@@ -757,13 +764,13 @@ local function drawCards(items,columns)
     listing:Hide()
     window.cards=window.cards or {}
     local width=columns==2 and 412 or 832
-    local top,rowHeight=0,0
+    local top,rowHeight=window.roleRow and window.roleRow:IsShown() and 38 or 0,0
     for i,item in ipairs(items) do
         local card=window.cards[i]
         if not card then
             card=CreateFrame("Frame",nil,window.page,"BackdropTemplate")
             card:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
-            card:SetBackdropColor(.035,.055,.08,.90)
+            card:SetBackdropColor(.025,.045,.075,.97)
             card:SetBackdropBorderColor(.36,.33,.23,.9)
             card.title=card:CreateFontString(nil,"OVERLAY","GameFontNormal")
             card.text=card:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
@@ -785,7 +792,15 @@ local function drawCards(items,columns)
         card.title:ClearAllPoints() card.title:SetPoint("TOPLEFT",x,-8)
         card.title:SetWidth(inner) card.text:SetWidth(inner)
         card.title:SetText(item.title) card.text:SetText(item.text or "")
+        local color=item.color or {r=1,g=.82,b=.45}
+        card.title:SetTextColor(color.r,color.g,color.b)
+        if card.face then card.face:Hide() card.face=nil end
+        card.icon:Show()
         card.icon:SetTexture(item.icon)
+        if item.who and ui.paintGuildPortrait then
+            card.header,card.portrait=card,card.icon
+            ui.paintGuildPortrait(card,state(),item.who)
+        end
         local tint=item.tint
         card.icon:SetVertexColor(tint and tint[2] or 1,tint and tint[3] or 1,tint and tint[4] or 1)
         for j,b in ipairs(card.buttons) do
@@ -1120,6 +1135,29 @@ refresh=function()
             for i,n in ipairs(people) do if n==who then window.profileWho=people[i%#people+1] break end end
             refresh()
         end) end
+        if tab==11 and who then
+            local cards={}
+            local function companion(person,details)
+                local g=(db.roster or {})[person] or {}
+                local p=(db.members or {})[person]
+                local lvl,assigned
+                if p then lvl,assigned=p.body:match("^(%d+);([^;]*)") end
+                local class=(db.classes or {})[person] or g.class
+                local roles={TANK="Tanque",HEALER="Sanador",DAMAGER="Daño"}
+                local info="Nivel "..(g.level or lvl or "—").." · "..(roles[ui.primaryRole(db,person,assigned)] or "Rol sin confirmar")..
+                    " · "..(g.online==nil and "Conexión desconocida" or g.online and "Conectado" or "Desconectado")
+                cards[#cards+1]={title=ui.short(person),who=person,icon=134400,artWidth=52,
+                    color=RAID_CLASS_COLORS and RAID_CLASS_COLORS[class],
+                    text=info..(details and ("\n\n"..table.concat(rows,"\n\n")) or ""),
+                    actions={{"Ver equipo",function() window.gearWho=person go(4) end},
+                        {details and "Ver objetivos" or "Ver perfil",function()
+                            if details then window.gearWho=person go(12) else window.profileWho=person refresh() end
+                        end}}}
+            end
+            companion(who,true)
+            for _,person in ipairs(people) do if person~=who then companion(person,false) end end
+            drawCards(cards,1) return
+        end
     elseif tab==24 then
         ui.recordFrameGoals(db,me)
         hint:SetText("Recompensas de "..ui.short(me))
@@ -1217,6 +1255,15 @@ refresh=function()
         if season<current then action(2,"Siguiente",function() window.pvpSeason=season+1 refresh() end) end
         return
     elseif tab==14 then
+        local lootCards={}
+        local function lootCard(hit,valuation)
+            local id=hit.id
+            local _,_,quality=C_Item.GetItemInfo(id)
+            lootCards[#lootCards+1]={title=hit.name,itemID=id,icon=C_Item.GetItemIconByID(id) or 134400,
+                color=ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality],
+                text="Procedencia · "..hit.source.."\nValoración · "..valuation,
+                actions={{"Marcar en busca",function() input:SetText(tostring(id)) record("wishes","W") end}}}
+        end
         hint:SetText("Estimación por casilla, nivel de objeto y atributos del personaje. Elige una pieza para marcarla para ti.")
         if value()=="" then
             local target=window.gearWho or me
@@ -1224,13 +1271,13 @@ refresh=function()
             local options,reason=ui.suggestLoot(db,target,me)
             for i=1,math.min(10,#options) do
                 local hit=options[i]
-                line("|Htisteltiloot:"..hit.id.."|h["..hit.name.."]|h · "..hit.source..(hit.guide and " · candidato por clase y nivel" or (" · +%.1f en la valoración"):format(hit.rank)))
+                lootCard(hit,hit.guide and "Catálogo por nivel y armadura; mejora sin confirmar" or ("+%.1f estimados para clase y rol"):format(hit.rank))
             end
             if #options==0 then line(reason or "Sin mejoras confirmadas para el equipo registrado. Puedes buscar otra pieza por nombre o jefe.") end
         elseif window.lootQuery and window.lootQuery==value() then
             line("|cffffd588Botín encontrado|r")
             for _,hit in ipairs(window.lootHits) do
-                line("|Htisteltiloot:"..hit.id.."|h["..hit.name.."]|h · "..hit.source)
+                lootCard(hit,"Resultado de búsqueda; mejora sin confirmar")
             end
             if #window.lootHits==0 then line("Sin coincidencias. También puedes guardar el nombre o ID de la pieza.") end
         end
@@ -1239,6 +1286,7 @@ refresh=function()
             if id then input:SetText(id) end
             record("wishes","W")
         end)
+        if #lootCards>0 then drawCards(lootCards,1) return end
     elseif tab==12 then
         hint:SetText("Piezas buscadas por personaje. Pulsa un objetivo tuyo para marcarlo conseguido.")
         local cards,marked={},{}
@@ -1510,7 +1558,10 @@ SlashCmdList.GESTIONGUILD=GestionGuildAbrir
 local buckets={O="orders",G="goals",W="wishes",T="trips"}
 local lastGearReply=-5
 local function receive(p,msg,ch,sender)
-    if p~=prefix or ch~="GUILD" or not available() or not state().share or #msg>245 then return end
+    if p~=prefix or ch~="GUILD" or #msg>245 then return end
+    local pvp=msg:match("^[UVZ]\t")
+    if not available() and not (pvp and realmName("player") and UnitFactionGroup("player")) then return end
+    if not state().share then return end
     if not sender:find("-",1,true) then sender=sender.."-"..guildRealm() end
     if artisanKey(sender)==artisanKey(realmName("player")) then return end
     local kind,id,body=msg:match("^([PROGWDTJQASEFHCVXYZKNUBL])\t([^\t]+)\t(.+)$")
@@ -1553,21 +1604,9 @@ local function receive(p,msg,ch,sender)
             local cached=((db.seasons or {})[ui.guildSeason(time())] or {})[id]
             if cached and cached.updated and ui.packHonor(ui.guildSeason(time()),cached)==body then honorReplay[id]=nil end
         end
-    elseif kind=="V" and tonumber(id)==ui.guildSeason(time()) then
-        local h,b,d=body:match("^(%d+),(%d+),(%d+)$")
-        if h and #body<28 then
-            local season=tonumber(id)
-            db.seasons=db.seasons or {} db.seasons[season]=db.seasons[season] or {}
-            local row=db.seasons[season][artisanKey(sender)] or {}
-            row.hk,row.bg,row.duels=tonumber(h),tonumber(b),tonumber(d)
-            db.seasons[season][artisanKey(sender)]=row
-        end
-    elseif kind=="Z" and tonumber(id)==ui.guildSeason(time()) and body:match("^%d+$") and #body<=9 then
-        local season,who=tonumber(id),artisanKey(sender)
-        db.seasons=db.seasons or {} db.seasons[season]=db.seasons[season] or {}
-        local row=db.seasons[season][who] or {}
-        row.world=tonumber(body)
-        db.seasons[season][who]=row
+    elseif kind=="V" or kind=="Z" then
+        local who=artisanKey(sender)
+        if who~=artisanKey(realmName("player")) and ui.acceptParticipation(db,who,kind,id,body) then ui.applyCrests() end
     elseif kind=="Q" and id:match("^%d+$") and #id<=9 and (not requests[sender] or requests[sender].id~=id or time()-requests[sender].t>=5) then
         requests[sender]={id=id,t=time()} send("A",id,score(id))
     elseif kind=="A" and responses[id] then
@@ -1628,6 +1667,7 @@ events:RegisterEvent("PLAYER_LOGIN")
 for _,e in ipairs({"PVP_MATCH_COMPLETE","UPDATE_BATTLEFIELD_SCORE","PVP_MATCH_ACTIVE"}) do pcall(events.RegisterEvent,events,e) end
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
 pcall(events.RegisterEvent,events,"PLAYER_PVP_KILLS_CHANGED")
+for _,e in ipairs({"HONOR_CURRENCY_UPDATE","PLAYER_PVP_RANK_CHANGED","CRITERIA_UPDATE"}) do pcall(events.RegisterEvent,events,e) end
 events:RegisterEvent("GUILD_ROSTER_UPDATE")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_GUILD_UPDATE")
@@ -1659,7 +1699,7 @@ events:SetScript("OnEvent",function(_,event,...)
         if ...=="Blizzard_Communities" or ...=="Blizzard_GuildUI" then guildShortcut() end
         return
     elseif event=="PVP_MATCH_COMPLETE" or event=="UPDATE_BATTLEFIELD_SCORE" or event=="PVP_MATCH_ACTIVE" then
-        if ui.trackBattleground(event) and available() then
+        if ui.trackBattleground(event) and UnitFactionGroup("player") then
             local who=realmName("player")
             if who then
                 local season,row=ui.observeParticipation(state(),artisanKey(who))
@@ -1674,18 +1714,18 @@ events:SetScript("OnEvent",function(_,event,...)
             end
             if tab==20 or tab==15 or tab==19 then refresh() end
         end
-    elseif event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_PVP_KILLS_CHANGED" then
+    elseif event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_PVP_KILLS_CHANGED" or event=="HONOR_CURRENCY_UPDATE" or event=="PLAYER_PVP_RANK_CHANGED" or event=="CRITERIA_UPDATE" then
         if event=="PLAYER_ENTERING_WORLD" then ui.applyCrests() ui.resetWorldBaseline() ui.trackBattleground(event) end
         local who=realmName("player")
-        if available() and who then
+        if UnitFactionGroup("player") and who then
             local season,row=ui.observeParticipation(state(),artisanKey(who))
-            if row and event=="PLAYER_PVP_KILLS_CHANGED" then
+            if row then
                 ui.captureHonor(row)
                 ui.applyCrests()
                 send("U",artisanKey(who),ui.packHonor(season,row))
             end
         end
-        if tab==19 then refresh() end
+        if tab==19 or tab==15 or tab==20 or tab==11 or tab==18 then refresh() end
     elseif event=="PLAYER_LOGIN" then
         guildShortcut()
         local api=Auctionator and Auctionator.API and Auctionator.API.v1

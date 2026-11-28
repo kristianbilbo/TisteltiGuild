@@ -13,7 +13,7 @@ function ui.participationPoints(h,b,d)
 end
 local statIDs
 local function statistic(key)
-    if not GetStatisticsCategoryList or not GetStatistic then return end
+    if not GetStatisticsCategoryList or not GetStatistic or not GetCategoryNumAchievements or not GetAchievementInfo then return end
     if not statIDs then
         local ids={}
         local names={["campos de batalla jugados"]="bg",["battlegrounds played"]="bg",["duelos ganados"]="duels",["duels won"]="duels",["duelos perdidos"]="lost",["duels lost"]="lost"}
@@ -35,9 +35,8 @@ local function statistic(key)
     end
 end
 ui.pvpStatistic=statistic
-local previousHK,previousRow
 function ui.resetWorldBaseline()
-    previousHK,previousRow=nil,nil
+    -- La referencia pertenece a la temporada guardada, no a la sesión Lua.
 end
 function ui.observeParticipation(db,who)
     local season=ui.guildSeason(time())
@@ -52,15 +51,14 @@ function ui.observeParticipation(db,who)
         local ok,n=pcall(GetPVPLifetimeStats)
         if ok and not (issecretvalue and issecretvalue(n)) and type(n)=="number" then values.hk=n liveHK=n end
     end
-    local row=board[who] or {hk=0,bg=0,duels=0}
+    local row=board[who] or {}
     local _,instanceType
     if IsInInstance then _,instanceType=IsInInstance() end
     if instanceType=="none" and liveHK then
-        row.world=(row.world or 0)+(previousRow==row and math.max(0,liveHK-previousHK) or 0)
-        previousHK,previousRow=liveHK,row
-    else
-        ui.resetWorldBaseline()
+        local previous=row.worldBaseline
+        row.world=(row.world or 0)+(previous and previous.kind=="none" and math.max(0,liveHK-previous.hk) or 0)
     end
+    row.worldBaseline=liveHK and {hk=math.max(liveHK,row.worldBaseline and row.worldBaseline.hk or 0),kind=instanceType} or nil
     -- El contador del cliente y los marcadores finales pueden llegar en distinto orden.
     local history=TisteltiJourneyDB and TisteltiJourneyDB.bgHistory or {}
     if not row.bgTracking then
@@ -76,26 +74,29 @@ function ui.observeParticipation(db,who)
                 local delta=math.max(0,n-row.last[k])
                 if k=="bg" then tracking.official=tracking.official+delta
                 else row[k]=(row[k] or 0)+delta end
-            end
-            row.last[k]=n
+            elseif k~="bg" then row[k]=row[k] or 0 end
+            row.last[k]=math.max(row.last[k] or 0,n)
         end
     end
     local recorded=0
     for i=tracking.first,#history do
         if ui.guildSeason(history[i].at)==season then recorded=recorded+1 end
     end
-    local deaths,remates=0,0
+    local deaths,remates,count=0,0,0
     for _,match in ipairs(history) do
         if ui.guildSeason(match.at)==season then
+            count=count+1
             deaths=deaths and match.deaths and deaths+match.deaths
             remates=remates and match.kb and remates+match.kb
         end
     end
-    row.bgDeaths,row.remates=deaths,math.max(row.remates or 0,remates or 0)
-    row.bg=tracking.base+math.max(recorded,tracking.official)
+    if count>0 then row.bgDeaths,row.remates=deaths,remates end
+    if values.bg~=nil or recorded>0 or row.bg~=nil then
+        row.bg=tracking.base+math.max(recorded,tracking.official)
+    end
     if next(row.last) or recorded>0 then
         board[who]=row
-        if TisteltiJourneyDB then
+        if TisteltiJourneyDB and ui.guildPoints(row)~=nil then
             local saved=TisteltiJourneyDB.merit or {}
             TisteltiJourneyDB.merit=saved
             local earlier=ui.totalMerit(db,who,season-1) or 0
@@ -103,10 +104,9 @@ function ui.observeParticipation(db,who)
             if saved.season==season then earlier=math.max(earlier,saved.earlier or 0) end
             row.priorMerit=math.max(earlier,row.priorMerit or 0)
             local score=ui.guildPoints(row) or 0
-            local gain=row.lastMerit and math.max(0,score-row.lastMerit) or 0
             row.lastMerit=score
             row.earnedMerit=math.max(row.earnedMerit or 0,score)
-            if saved.season==season then row.earnedMerit=math.max(row.earnedMerit,(saved.earned or 0)+gain) end
+            if saved.season==season then row.earnedMerit=math.max(row.earnedMerit,saved.earned or 0) end
             saved.season,saved.earlier,saved.earned=season,row.priorMerit,row.earnedMerit
             saved.total=saved.earlier+saved.earned
         end
@@ -136,36 +136,76 @@ function ui.packHonor(season,r)
 end
 
 function ui.acceptHonor(db,who,body)
+    if type(body)~="string" or #body>240 then return end
+    local original=body
     local extended,prior,earned=body:match("^(.-);(%d+);(%d+)$")
     if extended and select(2,extended:gsub(";",""))==7 then body=extended else prior,earned=nil,nil end
     local base,deaths,kb=body:match("^([^;]*;[^;]*;[^;]*;[^;]*;[^;]*;[^;]*);([%d%-]+);([%d%-]+)$")
     local season,stamp,lifetime,bg,world,name=(base or body):match("^(%d+);(%d+);([%d%-]+);([%d%-]+);([%d%-]+);([^;|%c]*)$")
     season,stamp=tonumber(season),tonumber(stamp)
     if not stamp or stamp>time()+120 or season~=ui.guildSeason(stamp) or season~=ui.guildSeason(time()) then return end
+    for _,value in pairs({lifetime,bg,world,deaths,kb,prior,earned}) do
+        if value~="-" and (not value:match("^%d+$") or tonumber(value)>1000000000) then return end
+    end
     db.seasons=db.seasons or {} db.seasons[season]=db.seasons[season] or {}
     local row=db.seasons[season][who] or {}
     -- Una inspección solo conoce las HK históricas. No debe bloquear una ficha de temporada anterior.
     local partial=bg=="-" and world=="-" and not tonumber(kb) and not tonumber(deaths) and not prior
     local hk=tonumber(lifetime)
     if partial and hk then
-        if row.lifetime and row.lifetime>=hk then return end
-        row.lifetime=hk
+        local changedName=name~="" and name~=row.honorName and stamp>=(row.updated or 0)
+        if row.lifetime and row.lifetime>=hk and not changedName then return end
+        row.lifetime=math.max(row.lifetime or 0,hk)
+        if changedName then row.honorName=name end
         if not (row.world or row.bg or row.remates) then row.updated=stamp end
         db.seasons[season][who]=row
         return true
     end
-    if (row.updated or 0)>=stamp and (row.world or row.bg or row.remates) then return end
+    local previousStamp=row.honorUpdated or row.updated or 0
+    if previousStamp>stamp and (row.world or row.bg or row.remates) then return end
+    if row.honorBody==original then return end
     if prior then
         row.priorMerit=math.max(row.priorMerit or 0,tonumber(prior))
         row.earnedMerit=math.max(row.earnedMerit or 0,tonumber(earned))
     end
-    row.bgDeaths=tonumber(deaths) or row.bgDeaths
-    row.remates=tonumber(kb) or row.remates
+    local function merge(old,new)
+        new=tonumber(new)
+        if not new then return old end
+        return previousStamp==stamp and math.max(old or 0,new) or new
+    end
+    row.bgDeaths=merge(row.bgDeaths,deaths)
+    row.remates=merge(row.remates,kb)
     row.updated=stamp
+    row.honorUpdated=stamp
+    row.honorBody=original
     if hk then row.lifetime=math.max(hk,row.lifetime or 0) end
-    row.bg=tonumber(bg) or row.bg
-    row.world=tonumber(world) or row.world
+    row.bg=merge(row.bg,bg)
+    row.world=merge(row.world,world)
     row.honorName=name~="" and name or row.honorName
+    db.seasons[season][who]=row
+    return true
+end
+
+-- V/Z carecen de fecha: sus contadores acumulativos nunca pueden retroceder.
+-- U es la fuente de BG/mundo cuando existe una ficha fechada del propietario.
+function ui.acceptParticipation(db,who,kind,season,body)
+    season=tonumber(season)
+    if season~=ui.guildSeason(time()) or type(body)~="string" or #body>32 then return end
+    local values={}
+    if kind=="V" then
+        local h,b,d=body:match("^([%d%-]+),([%d%-]+),([%d%-]+)$")
+        if not h then return end
+        for _,v in ipairs({h,b,d}) do if v~="-" and not v:match("^%d+$") then return end end
+        values={hk=tonumber(h),bg=tonumber(b),duels=tonumber(d)}
+    elseif kind=="Z" and body:match("^%d+$") then values.world=tonumber(body)
+    else return end
+    db.seasons=db.seasons or {} db.seasons[season]=db.seasons[season] or {}
+    local row=db.seasons[season][who] or {}
+    for k,v in pairs(values) do
+        if v<=1000000000 and not (row.honorUpdated and (k=="bg" or k=="world")) then
+            row[k]=math.max(row[k] or 0,v)
+        end
+    end
     db.seasons[season][who]=row
     return true
 end

@@ -1,3 +1,15 @@
+# TisteltiGuild 0.13.2
+
+- PvP registra HK y fichas recibidas durante combate, conserva referencias al recargar y evita sumar otra vez las HK tras una lectura temporalmente menor.
+- Mensajes U repetidos, atrasados o con la misma fecha no hacen retroceder los contadores. V/Z mantienen compatibilidad sin sobrescribir BG/mundo de una ficha fechada. La cola combina las actualizaciones PvP pendientes del mismo personaje.
+- Datos desconocidos distintos de cero, marcadores de BG parciales y finales sin duplicados, mérito acumulado estable y estadísticas de honor sin confundir rango o deshonrosas con puntos.
+- Buscar botín: tarjetas de mayor opacidad, iconos, calidad, procedencia y valoración; revisión de roles y atributos para especializaciones híbridas y armadura por nivel.
+- Compañeros: retratos disponibles, colores de clase, nivel, rol, conexión y accesos a perfil, equipo y objetivos.
+- Repartir materiales: tarjetas por destinatario, favoritos y recomendaciones visibles, recetas aprendidas y pendientes diferenciadas.
+- Conservados fondos, estética de la Alianza y SavedVariables. Integrados los cambios locales previos de Profesiones/Tema con correcciones de compatibilidad.
+- Pruebas existentes y nuevas regresiones reunidas en `python tests/run_all.py` (Lua 5.1). Validación visual y multicliente en WoW pendiente.
+- Revisados main, ramas, PR de ivanlod3 y forks: sin aportaciones nuevas de Iván ni pendientes identificados el 28/11/2026.
+
 # TisteltiGuild 0.13.1
 
 - Corregido el panel que no abría cuando Forever devolvía un reino vacío o ausente.
