@@ -116,6 +116,11 @@ function ui.personalPvP(line,season,db,me)
     local pending="—"
     local r=db and ((db.seasons or {})[season] or {})[me]
     local merit=db and ui.totalMerit(db,me)
+    local official=db and (db.pvpStats or {})[me]
+    if official then
+        line("Histórico oficial · Mundo y BG",(official.world or pending).." HK en el mundo · "..(official.bgHK or pending).." HK en campos de batalla")
+        line("Histórico oficial · Campos de batalla",(official.bg or pending).." jugados · "..(official.bgWins or pending).." ganados")
+    end
     if merit then
         line(ui.rankLabel(merit),merit.." de mérito acumulado")
         line("Señor del Vuelo",merit>=ui.flightMerit and "Desbloqueado" or (ui.flightMerit-merit).." puntos para desbloquear")
@@ -124,7 +129,7 @@ function ui.personalPvP(line,season,db,me)
         local pos,total=ui.guildHonorStanding(db,season,me)
         local points=ui.guildPoints(r)
         line("Mérito total · Temporada "..season,(points or pending).." puntos"..(pos and "  ·  Puesto "..pos.."/"..total or ""))
-        line("Mundo abierto",(r.world or pending).." HK de temporada")
+        line("Mundo · Seguimiento Tistelti",(r.world or pending).." HK registradas en esta temporada; no es el total histórico")
         if r.honorName then line("Honor oficial",r.honorName) end
     end
     local hk,dhk

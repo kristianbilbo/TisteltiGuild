@@ -49,11 +49,28 @@ local function paintPortrait(card,db,who)
                 local atlas=prefix..suffix
                 if C_Texture.GetAtlasInfo(atlas) then card.portrait:SetAtlas(atlas) break end
             end
+        elseif CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[(db.classes or {})[who]] then
+            card.portrait:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES")
+            card.portrait:SetTexCoord(unpack(CLASS_ICON_TCOORDS[db.classes[who]]))
         end
     end
 end
 ui.paintGuildPortrait=paintPortrait
 local SLOT_NAMES={"Cabeza","Cuello","Hombros","Camisa","Pecho","Cintura","Piernas","Pies","Muñecas","Manos","Anillo","Anillo","Abalorio","Abalorio","Espalda","Mano principal","Mano secundaria","A distancia","Tabardo"}
+function ui.gearSummary(db,who)
+    local entries={}
+    for slot,id in ((db.gear or {})[who] or ""):gmatch("(%d+)=(%d+)") do
+        entries[#entries+1]={slot=tonumber(slot),id=tonumber(id)}
+    end
+    table.sort(entries,function(a,b) return a.slot<b.slot end)
+    local lines={}
+    for _,entry in ipairs(entries) do
+        local name,link=C_Item.GetItemInfo(entry.id)
+        local icon=C_Item.GetItemIconByID(entry.id) or 134400
+        lines[#lines+1]="|T"..icon..":20:20|t "..(SLOT_NAMES[entry.slot] or "Equipo").." · "..(link or name or ("Objeto #"..entry.id))
+    end
+    return #lines>0 and table.concat(lines,"\n") or "Equipo pendiente de compartir por este personaje."
+end
 local function panel(frame)
     frame:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
     frame:SetBackdropColor(.025,.045,.08,.96)

@@ -1,6 +1,18 @@
 # TisteltiGuild
 
-Addon para WoW Forever (interfaz 16001). Versión actual **0.13.2**.
+Addon para WoW Forever (interfaz 16001). Versión actual **0.13.3**.
+
+En 0.13.3, Compañeros filtra por rol sin modificarlo. Perfil, equipo y objetivos se despliegan dentro de la tarjeta elegida, conservando el orden de la lista. Las tarjetas usan un icono de clase si no hay retrato disponible.
+
+PvP abre en **Histórico oficial**: HK del mundo, HK en BG, HK totales, BG jugados y ganados, con la fecha de los datos compartidos. Lee las estadísticas que muestra el cliente (por ejemplo, las 71 HK en el mundo de la captura de referencia). **Ver temporada Tistelti** conserva las bajas observadas durante la temporada, los puntos y los rangos propios, sin convertir los totales históricos en puntos nuevos. La ficha Mi JcJ separa ambos ámbitos. Una raya significa dato desconocido, nunca cero.
+
+Cada compañero necesita 0.13.3 o posterior y compartir el perfil para enviar el nuevo mensaje de estadísticas oficiales `I`. **Pedir actualización** solicita los perfiles; se conservan las fechas al reenviar datos de miembros desconectados. Las versiones anteriores siguen intercambiando sus datos U/V/Z, pero no pueden enviar campos que nunca leyeron. No se consultan ni inventan estadísticas privadas de otros jugadores.
+
+Integrada la rama remota revisada `ajustes-marcos-personales` (tres commits de kristianbilbo): ajustes simplificados, marcos/acabados desbloqueados con vista previa e insignias JcJ corregidas. Revisadas las ramas y PR de ivanlod3: sin aportaciones nuevas ni pendientes identificados.
+
+Validación de 0.13.3: `python tests/run_all.py` ejecuta diez suites Python y la regresión de reino vacío con Lua 5.1. Incluye el caso 71 HK oficiales frente a 52 de seguimiento, el protocolo I, datos desconocidos/ceros y despliegues estables de compañeros.
+
+La validación visual en el cliente y el intercambio real entre varios jugadores siguen pendientes. Ejecutar `/reload` después de actualizar para cargar los archivos nuevos.
 
 La versión 0.13.2 corrige el registro PvP durante combate, conserva la referencia de HK al hacer `/reload` y evita que los mensajes antiguos V/Z sobrescriban una ficha U fechada. Los contadores ausentes se muestran como desconocidos; los marcadores finales y el mérito no se duplican al recargar o repetir eventos. Se mantienen los datos guardados y los rangos obtenidos: no se inventan ni reconstruyen HK históricas sin información suficiente.
 

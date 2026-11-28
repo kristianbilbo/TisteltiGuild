@@ -1,3 +1,12 @@
+# TisteltiGuild 0.13.3
+
+- Compañeros: filtros Todos/Tanque/Sanador/Daño sin cambiar roles, tarjetas en orden estable y despliegue de perfil, equipo y objetivos en el mismo sitio.
+- PvP: lectura de las estadísticas oficiales de HK mundo/BG/totales, BG jugados/ganados y duelos. Histórico oficial como vista inicial, separado de los puntos y rangos de temporada Tistelti.
+- Nuevo mensaje I para compartir los totales oficiales, con validación y fecha conservada al reenviar. Compatibilidad con U/V/Z y con datos guardados anteriores; las estadísticas no compartidas se muestran pendientes.
+- Tablas PvP de mayor opacidad e iconos de clase cuando falta el retrato.
+- Integrada la rama revisada ajustes-marcos-personales: ajustes simplificados, desplegables de marcos/acabados con vista previa y rutas de insignias corregidas. Sin cambios nuevos de ivanlod3 ni pendientes identificados.
+- Regresiones: captura de 71 HK de mundo frente a 52 observadas, separación histórica/temporada, protocolo I y despliegues sin reordenar. Diez suites Python y prueba de reino vacío en Lua 5.1.
+
 # TisteltiGuild 0.13.2
 
 - PvP registra HK y fichas recibidas durante combate, conserva referencias al recargar y evita sumar otra vez las HK tras una lectura temporalmente menor.

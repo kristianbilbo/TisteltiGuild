@@ -11,34 +11,91 @@ end
 function ui.participationPoints(h,b,d)
     return math.min(h,100000)+20*math.min(b,1000)+4*math.min(d,500)
 end
-local statIDs
+local statIDs,lastStatScan
+local statNames={
+    ["campos de batalla jugados"]="bg",["battlegrounds played"]="bg",
+    ["campos de batalla ganados"]="bgWins",["battlegrounds won"]="bgWins",
+    ["duelos ganados"]="duels",["duels won"]="duels",["duelos perdidos"]="lost",["duels lost"]="lost",
+    ["muertes con honor"]="hk",["muertes con honor totales"]="hk",["total honorable kills"]="hk",["honorable kills"]="hk",
+    ["muertes con honor en el mundo"]="world",["honorable kills in world"]="world",["honorable kills in the world"]="world",
+    ["muertes con honor en campos de batalla"]="bgHK",["honorable kills in battlegrounds"]="bgHK",
+}
+local function safeCall(fn,...)
+    if type(fn)~="function" then return end
+    local ok,value=pcall(fn,...)
+    if ok and not (issecretvalue and issecretvalue(value)) then return value end
+end
 local function statistic(key)
     if not GetStatisticsCategoryList or not GetStatistic or not GetCategoryNumAchievements or not GetAchievementInfo then return end
-    if not statIDs then
+    if not statIDs or (not statIDs[key] and time()-(lastStatScan or 0)>=5) then
         local ids={}
-        local names={["campos de batalla jugados"]="bg",["battlegrounds played"]="bg",["duelos ganados"]="duels",["duels won"]="duels",["duelos perdidos"]="lost",["duels lost"]="lost"}
-        for _,cat in ipairs(GetStatisticsCategoryList() or {}) do
-            for i=1,GetCategoryNumAchievements(cat) do
-                local id,name=GetAchievementInfo(cat,i)
-                local k=name and names[name:lower()]
+        for _,cat in ipairs(safeCall(GetStatisticsCategoryList) or {}) do
+            for i=1,safeCall(GetCategoryNumAchievements,cat) or 0 do
+                local ok,id,name=pcall(GetAchievementInfo,cat,i)
+                local k=ok and not (issecretvalue and issecretvalue(name)) and type(name)=="string" and statNames[name:lower()]
                 if k then ids[k]=id end
             end
         end
-        if next(ids) then statIDs=ids end
+        statIDs,lastStatScan=ids,time()
     end
     local id=statIDs and statIDs[key]
     if id then
-        local raw=GetStatistic(id)
-        if type(raw)=="string" and not (issecretvalue and issecretvalue(raw)) then
-            return tonumber((raw:gsub("[ ,%.]","")))
+        local raw=safeCall(GetStatistic,id)
+        if type(raw)=="string" then
+            raw=raw:gsub(" ",""):gsub("[%s,%.]","")
+            raw=raw:match("^%d+$") and tonumber(raw) or nil
         end
+        if type(raw)=="number" and raw>=0 and raw<math.huge then return math.floor(raw) end
     end
 end
 ui.pvpStatistic=statistic
+local officialKeys={"hk","world","bgHK","bg","bgWins","duels","lost"}
+function ui.capturePvPStats(db,who)
+    db.pvpStats=db.pvpStats or {}
+    local row=db.pvpStats[who] or {}
+    local known=false
+    for _,key in ipairs(officialKeys) do
+        local n=statistic(key)
+        if key=="hk" then n=safeCall(GetPVPLifetimeStats) or n end
+        if type(n)=="number" and n>=0 and n<math.huge then row[key]=math.max(row[key] or 0,math.floor(n)) known=true end
+    end
+    if known then row.updated=time() db.pvpStats[who]=row end
+    return db.pvpStats[who]
+end
+function ui.packPvPStats(row)
+    local parts={row.updated}
+    for _,key in ipairs(officialKeys) do parts[#parts+1]=row[key] or "-" end
+    return table.concat(parts,";")
+end
+function ui.acceptPvPStats(db,who,body)
+    if #body>160 then return end
+    local fields={}
+    for value in (body..";"):gmatch("([^;]*);") do fields[#fields+1]=value end
+    if #fields~=#officialKeys+1 then return end
+    local stamp=tonumber(fields[1])
+    if not stamp or stamp<0 or stamp>time()+120 then return end
+    local values={}
+    for i,key in ipairs(officialKeys) do
+        local raw=fields[i+1]
+        if raw~="-" then
+            local n=raw:match("^%d+$") and tonumber(raw)
+            if not n or n>1000000000 then return end
+            values[key]=n
+        end
+    end
+    if not next(values) then return end
+    db.pvpStats=db.pvpStats or {}
+    local row=db.pvpStats[who] or {}
+    if (row.updated or 0)>stamp then return end
+    for key,n in pairs(values) do row[key]=math.max(row[key] or 0,n) end
+    row.updated=stamp db.pvpStats[who]=row
+    return true
+end
 function ui.resetWorldBaseline()
     -- La referencia pertenece a la temporada guardada, no a la sesión Lua.
 end
 function ui.observeParticipation(db,who)
+    ui.capturePvPStats(db,who)
     local season=ui.guildSeason(time())
     db.seasons=db.seasons or {}
     db.seasons[season]=db.seasons[season] or {}
@@ -54,7 +111,11 @@ function ui.observeParticipation(db,who)
     local row=board[who] or {}
     local _,instanceType
     if IsInInstance then _,instanceType=IsInInstance() end
-    if instanceType=="none" and liveHK then
+    local officialWorld=statistic("world")
+    if officialWorld~=nil then
+        row.world=(row.world or 0)+(row.lastWorldOfficial and math.max(0,officialWorld-row.lastWorldOfficial) or 0)
+        row.lastWorldOfficial=math.max(row.lastWorldOfficial or 0,officialWorld)
+    elseif instanceType=="none" and liveHK then
         local previous=row.worldBaseline
         row.world=(row.world or 0)+(previous and previous.kind=="none" and math.max(0,liveHK-previous.hk) or 0)
     end
@@ -94,7 +155,7 @@ function ui.observeParticipation(db,who)
     if values.bg~=nil or recorded>0 or row.bg~=nil then
         row.bg=tracking.base+math.max(recorded,tracking.official)
     end
-    if next(row.last) or recorded>0 then
+    if next(row.last) or recorded>0 or officialWorld~=nil then
         board[who]=row
         if TisteltiJourneyDB and ui.guildPoints(row)~=nil then
             local saved=TisteltiJourneyDB.merit or {}
@@ -293,10 +354,44 @@ function ui.orderHonorBoard(board,order)
 end
 
 local tableFrame
+function ui.officialPvPBoard(db,me,world,byTotal)
+    local people={[me]=true}
+    for who in pairs(db.roster or {}) do people[who]=true end
+    for who in pairs(db.pvpStats or {}) do
+        if not next(db.roster or {}) or db.roster[who] then people[who]=true end
+    end
+    local board={}
+    for who in pairs(people) do
+        local r=(db.pvpStats or {})[who] or {}
+        local fallback
+        for _,rows in pairs(db.seasons or {}) do
+            local old=rows[who]
+            if old and old.lifetime then fallback=math.max(fallback or 0,old.lifetime) end
+        end
+        local hk=r.hk or fallback
+        local score
+        if world then
+            if byTotal then score=hk else score=r.world end
+        else
+            if byTotal then score=r.bg else score=r.bgHK end
+        end
+        board[#board+1]={who=who,r=r,hk=hk,score=score}
+    end
+    table.sort(board,function(a,b)
+        if a.score==b.score then return a.who<b.who end
+        return (a.score or -1)>(b.score or -1)
+    end)
+    local last,place
+    for i,v in ipairs(board) do
+        if v.score~=last then last,place=v.score,i end
+        v.place=v.score~=nil and place or nil
+    end
+    return board
+end
 function ui.hideSeasonBoard()
     if tableFrame then tableFrame:Hide() end
 end
-function ui.seasonBoard(parent,board,season,dates,world)
+function ui.seasonBoard(parent,board,season,dates,world,official)
     if not tableFrame then
         tableFrame=CreateFrame("Frame",nil,parent)
         tableFrame:SetPoint("TOPLEFT")
@@ -311,7 +406,7 @@ function ui.seasonBoard(parent,board,season,dates,world)
             f.rows[i]=r
             r:SetPoint("TOPLEFT",0,-(i-1)*32)
             r:SetSize(836,31)
-            ui.guildSurface(r,0,0,836,31,i%2==0 and .75 or .88)
+            ui.guildSurface(r,0,0,836,31,i%2==0 and .93 or .97)
             r.cells={}
             for j,x in ipairs({10,82,300,440,590,707}) do
                 local t=r:CreateFontString(nil,"OVERLAY","GameFontHighlight")
@@ -325,9 +420,22 @@ function ui.seasonBoard(parent,board,season,dates,world)
         end
         r:Show()
     end
-    row(1,{"Puesto","Personaje · T"..season,world and "HK en el mundo" or "Muertes en BG","Puntos","Rango",world and "HK totales" or ""},true)
+    if official then
+        row(1,{"Puesto","Personaje · Histórico",world and "HK mundo" or "BG jugados",world and "HK en BG" or "BG ganados",world and "HK totales" or "HK en BG","Datos"},true)
+    else
+        row(1,{"Puesto","Personaje · T"..season,world and "HK registradas" or "Muertes en BG","Puntos Tistelti","Rango Tistelti",world and "HK totales" or ""},true)
+    end
     for i,v in ipairs(board) do
-        row(i+1,{v.place or "—",ui.short(v.who),v.n or "—",v.points or "—",ui.rankLabel(v.merit),world and (v.r.lifetime or "—") or ""})
+        if official then
+            local r=v.r
+            row(i+1,{v.place or "—",ui.short(v.who),
+                (world and r.world or (not world and r.bg)) or "—",
+                (world and r.bgHK or (not world and r.bgWins)) or "—",
+                (world and v.hk or (not world and r.bgHK)) or "—",
+                r.updated and date("%d/%m %H:%M",r.updated) or "Pendiente"})
+        else
+            row(i+1,{v.place or "—",ui.short(v.who),v.n or "—",v.points or "—",ui.rankLabel(v.merit),world and (v.r.lifetime or "—") or ""})
+        end
     end
     for i=#board+2,#f.rows do f.rows[i]:Hide() end
     if not f.note then

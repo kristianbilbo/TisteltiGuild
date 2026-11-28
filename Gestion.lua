@@ -249,7 +249,7 @@ local queue={}
 local function send(kind,id,body)
     if not state().share or not IsInGuild() or not C_ChatInfo then return end
     local msg=kind.."\t"..id.."\t"..body
-    if kind=="U" or kind=="V" or kind=="Z" then
+    if kind=="U" or kind=="V" or kind=="Z" or kind=="I" then
         local key=kind.."\t"..id.."\t"
         for i,old in ipairs(queue) do
             if old:sub(1,#key)==key then if #msg<=245 then queue[i]=msg end return end
@@ -257,6 +257,11 @@ local function send(kind,id,body)
     end
     if #queue>=120 then return end
     if #msg<=245 then queue[#queue+1]=msg end
+end
+
+local function sendOfficial(who)
+    local row=ui.capturePvPStats(state(),who)
+    if row then send("I",who,ui.packPvPStats(row)) end
 end
 
 local honorReplay={}
@@ -468,6 +473,7 @@ local function snapshot()
         ui.captureHonor(row)
         ui.applyCrests()
         send("U",who,ui.packHonor(season,row))
+        sendOfficial(who)
         send("V",tostring(season),table.concat({row.hk or "-",row.bg or "-",row.duels or "-"},","))
         if row.world then send("Z",tostring(season),tostring(row.world)) end
     end
@@ -779,7 +785,7 @@ local function drawCards(items,columns)
             card.icon=card:CreateTexture(nil,"ARTWORK")
             card.icon:SetSize(32,32) card.icon:SetPoint("TOPLEFT",8,-9)
             card.buttons={}
-            for j=1,2 do
+            for j=1,3 do
                 local b=ui.button(card)
                 b:SetSize(125,24) b:SetPoint("TOPRIGHT",-8,-6-(j-1)*27)
                 card.buttons[j]=b
@@ -811,7 +817,17 @@ local function drawCards(items,columns)
         card:SetScript("OnEnter",item.itemID and function(self)
             GameTooltip:SetOwner(self,"ANCHOR_RIGHT") GameTooltip:SetHyperlink("item:"..item.itemID) GameTooltip:Show()
         end or nil)
-        card:EnableMouse(item.itemID~=nil)
+        card:EnableMouse(item.itemID~=nil or item.who~=nil)
+        if card.SetHyperlinksEnabled then
+            card:SetHyperlinksEnabled(item.who~=nil)
+            card:SetScript("OnHyperlinkEnter",function(self,link)
+                if link:match("^item:") then GameTooltip:SetOwner(self,"ANCHOR_RIGHT") GameTooltip:SetHyperlink(link) GameTooltip:Show() end
+            end)
+            card:SetScript("OnHyperlinkLeave",function() GameTooltip:Hide() end)
+            card:SetScript("OnHyperlinkClick",function(_,link)
+                if link:match("^item:") and HandleModifiedItemClick then HandleModifiedItemClick(select(2,C_Item.GetItemInfo(link)) or link) end
+            end)
+        end
         card:SetScript("OnLeave",function() GameTooltip:Hide() end)
         local col=(i-1)%columns
         if col==0 then top=top+rowHeight rowHeight=0 end
@@ -943,6 +959,7 @@ local function profileRoleChecks(db,who,own)
             check:SetSize(24,24) check:SetPoint("LEFT",(i-1)*132,0)
             local label=check:CreateFontString(nil,"OVERLAY","GameFontHighlight")
             label:SetPoint("LEFT",check,"RIGHT",2,0) label:SetText(entry[2])
+            check.label=label
             check:SetHitRectInsets(0,-label:GetStringWidth()-4,0,0)
             row.checks[entry[1]]=check
         end
@@ -950,15 +967,16 @@ local function profileRoleChecks(db,who,own)
     end
     local row=window.roleRow
     local selected
-    if own then selected=TisteltiJourneyDB.mainRole else selected=(db.localRoleChoices or {})[who] end
+    if own then selected=TisteltiJourneyDB.mainRole else selected=window.companionRoleFilter end
+    row.checks.AUTO.label:SetText(own and "Automático" or "Todos los roles")
     for code,check in pairs(row.checks) do
         local value=code~="AUTO" and code or nil
         check:SetChecked(selected==value)
         check:SetScript("OnClick",function()
             if own then TisteltiJourneyDB.mainRole=value snapshot()
             else
-                db.localRoleChoices=db.localRoleChoices or {}
-                db.localRoleChoices[who]=value
+                window.companionRoleFilter=value
+                window.scroll:SetVerticalScroll(0)
             end
             refresh()
         end)
@@ -1078,15 +1096,19 @@ refresh=function()
         title:SetText((GetGuildInfo("player")) or "TisteltiGuild")
         hint:SetText("Actividad reciente de la hermandad")
         drawNews(db) return
-    elseif tab==11 or tab==18 then
+    elseif tab==11 then
+        hint:SetText("Filtra por rol. Perfil, equipo y objetivos se despliegan en su propia tarjeta.")
+        profileRoleChecks(db,nil,false)
+        window.companionExpanded=window.companionExpanded or {}
+        local expanded=window.companionExpanded
+        local cards=ui.companionCards(db,me,window.companionRoleFilter,expanded,function(who,mode)
+            expanded[who]=expanded[who]~=mode and mode or nil
+            refresh()
+        end)
+        drawCards(cards,1) return
+    elseif tab==18 then
         hint:SetText("Perfiles registrados por personaje · "..(db.share and IsInGuild() and "Sincronización de hermandad activa" or "Modo local"))
-        local people,seen={},{}
-        for _,group in ipairs({db.roster or {},db.members or {}}) do
-            for who in pairs(group) do if who~=me and not seen[who] then people[#people+1]=who seen[who]=true end end
-        end
-        table.sort(people)
-        local who=tab==18 and me or window.profileWho
-        if tab==11 and not seen[who] then who=people[1] end
+        local who=me
         local guild=(db.roster or {})[who]
         local profile=(db.members or {})[who]
         local level,role
@@ -1133,34 +1155,6 @@ refresh=function()
             end)
         end
         if not profile and not guild then line("Esperando perfiles de compañeros con TisteltiGuild conectado.") end
-        if tab==11 and who then action(1,"Ver objetivos",function() window.gearWho=who go(12) end) action(3,"Ver equipo",function() window.gearWho=who go(4) end) end
-        if tab==11 and #people>1 then action(2,"Siguiente personaje",function()
-            for i,n in ipairs(people) do if n==who then window.profileWho=people[i%#people+1] break end end
-            refresh()
-        end) end
-        if tab==11 and who then
-            local cards={}
-            local function companion(person,details)
-                local g=(db.roster or {})[person] or {}
-                local p=(db.members or {})[person]
-                local lvl,assigned
-                if p then lvl,assigned=p.body:match("^(%d+);([^;]*)") end
-                local class=(db.classes or {})[person] or g.class
-                local roles={TANK="Tanque",HEALER="Sanador",DAMAGER="Daño"}
-                local info="Nivel "..(g.level or lvl or "—").." · "..(roles[ui.primaryRole(db,person,assigned)] or "Rol sin confirmar")..
-                    " · "..(g.online==nil and "Conexión desconocida" or g.online and "Conectado" or "Desconectado")
-                cards[#cards+1]={title=ui.short(person),who=person,icon=134400,artWidth=52,
-                    color=RAID_CLASS_COLORS and RAID_CLASS_COLORS[class],
-                    text=info..(details and ("\n\n"..table.concat(rows,"\n\n")) or ""),
-                    actions={{"Ver equipo",function() window.gearWho=person go(4) end},
-                        {details and "Ver objetivos" or "Ver perfil",function()
-                            if details then window.gearWho=person go(12) else window.profileWho=person refresh() end
-                        end}}}
-            end
-            companion(who,true)
-            for _,person in ipairs(people) do if person~=who then companion(person,false) end end
-            drawCards(cards,1) return
-        end
     elseif tab==24 then
         ui.recordFrameGoals(db,me)
         hint:SetText("Recompensas de "..ui.short(me))
@@ -1227,6 +1221,21 @@ refresh=function()
         if season<current then action(2,"Siguiente",function() window.pvpSeason=season+1 refresh() end) end
         return
     elseif tab==15 or tab==19 then
+        if not window.pvpTracked then
+            local world=tab==19
+            hint:SetText("Histórico oficial del juego · No son puntos ni rangos de Tistelti.")
+            action(1,"Ver temporada Tistelti",function() window.pvpTracked=true refresh() end)
+            action(2,"Pedir actualización",function() snapshot() send("H","1","?") refresh() end)
+            window.member:SetText(world and (window.pvpOfficialTotal and "Orden: HK totales" or "Orden: HK mundo") or
+                (window.pvpOfficialTotal and "Orden: BG jugados" or "Orden: HK en BG"))
+            window.member:SetScript("OnClick",function() window.pvpOfficialTotal=not window.pvpOfficialTotal refresh() end)
+            window.member:Show()
+            local board=ui.officialPvPBoard(db,me,world,window.pvpOfficialTotal)
+            listing:Hide()
+            ui.seasonBoard(window.page,board,0,
+                "— = estadística desconocida, no cero. Cada compañero debe usar 0.13.3 o posterior y compartir su perfil.\nLos totales oficiales se leen del panel de estadísticas y se conservan con su fecha de actualización.",world,true)
+            return
+        end
         local current=ui.guildSeason(time())
         local season=math.min(window.pvpSeason or current,current)
         local order=tab==15 and "bg" or (window.worldSeasonOnly and "world" or "lifetime")
@@ -1259,6 +1268,7 @@ refresh=function()
         ui.orderHonorBoard(board,order)
         listing:Hide()
         ui.seasonBoard(window.page,board,season,ui.seasonDates(season),tab==19)
+        action(3,"Ver histórico oficial",function() window.pvpTracked=false refresh() end)
         if season>0 then action(1,"Anterior",function() window.pvpSeason=season-1 refresh() end) end
         if season<current then action(2,"Siguiente",function() window.pvpSeason=season+1 refresh() end) end
         return
@@ -1567,12 +1577,12 @@ local buckets={O="orders",G="goals",W="wishes",T="trips"}
 local lastGearReply=-5
 local function receive(p,msg,ch,sender)
     if p~=prefix or ch~="GUILD" or #msg>245 then return end
-    local pvp=msg:match("^[UVZ]\t")
+    local pvp=msg:match("^[UVZI]\t")
     if not available() and not (pvp and realmName("player") and UnitFactionGroup("player")) then return end
     if not state().share then return end
     if not sender:find("-",1,true) then sender=sender.."-"..guildRealm() end
     if artisanKey(sender)==artisanKey(realmName("player")) then return end
-    local kind,id,body=msg:match("^([PROGWDTJQASEFHCVXYZKNUBL])\t([^\t]+)\t(.+)$")
+    local kind,id,body=msg:match("^([PROGWDTJQASEFHCVXYZKNUBLI])\t([^\t]+)\t(.+)$")
     if not kind then return end
     local db=state()
     db.trips=db.trips or {}
@@ -1605,6 +1615,10 @@ local function receive(p,msg,ch,sender)
         db.specs=db.specs or {} db.specs[artisanKey(sender)]=body
     elseif kind=="C" and body:match("^[A-Z]+$") and #body<=20 then
         db.classes=db.classes or {} db.classes[artisanKey(sender)]=body
+    elseif kind=="I" then
+        local me=artisanKey(realmName("player"))
+        id=artisanKey(id)
+        if id~=me and (id==artisanKey(sender) or (db.roster or {})[id]) then ui.acceptPvPStats(db,id,body) end
     elseif kind=="U" then
         local me=artisanKey(realmName("player"))
         if id~=me and (id==artisanKey(sender) or (db.roster or {})[id]) then
@@ -1635,6 +1649,9 @@ local function receive(p,msg,ch,sender)
                 local me=artisanKey(realmName("player"))
                 if db.heraldry and guildLeader(db,me) then send("L","1",db.heraldry) end
                 local season=ui.guildSeason(time())
+                for who,row in pairs(db.pvpStats or {}) do
+                    if who~=me and row.updated and (db.roster or {})[who] then send("I",who,ui.packPvPStats(row)) end
+                end
                 for who,r in pairs((db.seasons or {})[season] or {}) do
                     if who~=me and r.updated and (db.roster or {})[who] then honorReplay[who]=db end
                 end
@@ -1716,6 +1733,7 @@ events:SetScript("OnEvent",function(_,event,...)
                     if row.lastSentMatch~=score then
                         ui.captureHonor(row)
                         send("U",artisanKey(who),ui.packHonor(season,row))
+                        sendOfficial(artisanKey(who))
                         row.lastSentMatch=score
                     end
                 end
@@ -1731,6 +1749,7 @@ events:SetScript("OnEvent",function(_,event,...)
                 ui.captureHonor(row)
                 ui.applyCrests()
                 send("U",artisanKey(who),ui.packHonor(season,row))
+                sendOfficial(artisanKey(who))
             end
         end
         if tab==19 or tab==15 or tab==20 or tab==11 or tab==18 then refresh() end
@@ -1786,7 +1805,7 @@ events:SetScript("OnEvent",function(_,event,...)
         if event=="MERCHANT_SHOW" then ui.rememberMerchant() end
         C_Timer.After(1,refresh)
     elseif event=="GET_ITEM_INFO_RECEIVED" then
-        if tab==4 or tab==12 or tab==14 or tab==2 or tab==9 or tab==13 then
+        if tab==4 or tab==11 or tab==12 or tab==14 or tab==2 or tab==9 or tab==13 then
             if not window or window.itemRefresh then return end
             window.itemRefresh=true
             C_Timer.After(.4,function() window.itemRefresh=nil refresh() end)
