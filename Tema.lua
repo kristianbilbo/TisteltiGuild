@@ -170,7 +170,7 @@ function ui.rankArt(rank)
     local db=ui.guildState and ui.guildState() or {}
     local emblem,color=guildDesign(db,rank)
     local c=crestColors[color]
-    return ("|TInterface\\\\AddOns\\\\TisteltiGuild\\\\Media\\\\Honor%d:26:26:0:0:64:64:0:64:0:64:%d:%d:%d|t"):format(
+    return ("|TInterface\\AddOns\\TisteltiGuild\\Media\\Honor%d:26:26:0:0:64:64:0:64:0:64:%d:%d:%d|t"):format(
         emblem,math.floor(255*c[2]),math.floor(255*c[3]),math.floor(255*c[4]))
 end
 local function frameFile(emblem,color)
@@ -235,8 +235,8 @@ function ui.guildCrestCards(db,change)
             end
             cards[tier]={title=(label:match("|t (.+)") or label),text=motifs[emblem].." · "..crestColors[color][1],
                 icon=frameFile(emblem,color),artWidth=46*geometry[emblem][1]/geometry[emblem][2],
-                actions=change and {{"Cambiar escudo",function() edit(emblem%tier+1,color) end},
-                                    {"Cambiar color",function() edit(emblem,color%#crestColors+1) end}} or nil}
+                actions=change and {{"Cambiar marco",function() edit(emblem%tier+1,color) end},
+                                    {"Cambiar acabado",function() edit(emblem,color%#crestColors+1) end}} or nil}
         end
     end
     return cards
