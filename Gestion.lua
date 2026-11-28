@@ -4,7 +4,7 @@ local events = CreateFrame("Frame")
 local window, listing, input, hint, title, actions
 local tab, offset, rows = 10, 0, {}
 local prefix = "DiarioGuild2"
-local names = {"Grupo", "Profesiones", "Encargos", "Equipo", "Aventuras", "Retos", "Banco", "Materiales", "Calculadora de materiales", "Inicio", "Perfil", "Objetivos de equipo", "Carrito", "Buscar botín", "PvP", "Calculadora PvP", "Ajustes", "Mi perfil", "Bajas en Azeroth", "Mi JcJ","Inventario","Diseñar escudo","Heráldica","Logros"}
+local names = {"Grupo", "Profesiones", "Encargos", "Equipo", "Aventuras", "Retos", "Banco", "Materiales", "Calculadora de materiales", "Inicio", "Perfil", "Objetivos de equipo", "Carrito", "Buscar botín", "PvP", "Calculadora PvP", "Ajustes", "Mi perfil", "Bajas en Azeroth", "Mi JcJ","Inventario","Marco personal","Heráldica","Logros"}
 -- Forever puede devolver un reino vacío incluso después de entrar al mundo.
 -- Reutiliza el ámbito histórico sin modificar ni combinar perfiles guardados.
 local function guildRealm()
@@ -698,7 +698,7 @@ local sections={
     {3,{{3,"Encargos enviados"}}},
     {7,{{21,"Inventario"},{7,"Banco"}}},
     {15,{{20,"Mi JcJ"},{15,"Hermandad · BG"},{19,"Hermandad · Mundo"}}},
-    {17,{{17,"Apariencia"},{22,"Diseñar escudo"},{23,"Heráldica"}}},
+    {17,{{17,"Apariencia"},{22,"Marco personal"},{23,"Heráldica"}}},
     {18,{{18,"Mi personaje"},{24,"Logros"}}},
 }
 local function sectionFor(view)
@@ -984,6 +984,8 @@ refresh=function()
         listing:SetTextColor(.95,.94,.90)
         listing:SetShadowOffset(1,-1)
     end
+    local me=artisanKey(realmName("player"))
+    if tab==23 and not guildLeader(db,me) then tab=17 end
     local section=sectionFor(tab)
 
     for ix,marker in pairs(window.navMarkers) do
@@ -992,6 +994,7 @@ refresh=function()
     end
     for i,b in ipairs(window.subtabs) do
         local spec=section[2][i]
+        if spec and spec[1]==23 and not guildLeader(db,me) then spec=nil end
         b:SetShown(spec~=nil)
         if spec then
             local view=spec[1]
@@ -1002,6 +1005,7 @@ refresh=function()
     end
     input:SetShown(tab==14 or tab==16)
     if window.rankFrameCheck then window.rankFrameCheck:Hide() end
+    if window.frameSelectors then window.frameSelectors:Hide() end
     if window.orderFilter then window.orderFilter:Hide() end
     for _,row in ipairs(window.orderRows or {}) do row:Hide() end
     listing:Show()
@@ -1018,7 +1022,6 @@ refresh=function()
     end
     local scene=section[1]==7 and "Banco" or section[1]==15 and "JcJ" or tab==10 and "Puerto" or ((tab==9 or tab==11 or tab==12) and "Cubierta" or "Ciudad")
 
-    local me=artisanKey(realmName("player"))
     local contrast=db.contrast or 2
     if window.scene~=scene or window.contrast~=contrast then
         window.paintScene(scene,({.34,.53,.72})[contrast])
@@ -1173,7 +1176,7 @@ refresh=function()
                 ui.applyCrests() refresh()
             end
         end
-        hint:SetText(edit and "Elige el escudo y el color de cada rango JcJ." or "Escudos de rango elegidos por la jefatura de hermandad.")
+        hint:SetText(edit and "Elige el marco y el acabado de cada rango JcJ." or "Escudos de rango elegidos por la jefatura de hermandad.")
         drawCards(ui.guildCrestCards(db,edit),2)
         return
     elseif tab==22 then
@@ -1201,13 +1204,18 @@ refresh=function()
             refresh()
         end)
         action(2,"Ver logros",function() go(24) end)
-        drawCards(ui.frameChoices(unit,refresh),2)
+        listing:Hide()
+        if not window.frameSelectors then window.frameSelectors=CreateFrame("Frame",nil,window.page) end
+        local panel=window.frameSelectors
+        panel:SetPoint("TOPLEFT",0,-8) panel:SetSize(820,220) panel:Show()
+        ui.personalFrameSelectors(panel,unit,refresh)
+        window.page:SetHeight(240)
         return
     elseif tab==17 then
         hint:SetText("Contraste del paisaje y de los paneles")
         local modes={"Suave","Medio","Alto"}
-        line("Contraste actual · "..modes[contrast])
-        for i,label in ipairs(modes) do local v=i action(i,label,function() db.contrast=v refresh() end) end
+        drawCards({{title="Contraste del paisaje y de los paneles",text="Contraste actual · "..modes[contrast],actions={{"Cambiar contraste",function() db.contrast=contrast%3+1 refresh() end},{"Restablecer",function() db.contrast=2 refresh() end}}}},1)
+        return
     elseif tab==20 then
         hint:SetText("Tu historial personal · Los marcadores se guardan al terminar un campo de batalla.")
         local current=ui.guildSeason(time())
