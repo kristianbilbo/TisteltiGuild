@@ -324,3 +324,71 @@ function ui.frameChoices(unit,refresh)
     end
     return cards
 end
+
+-- Selectores de marcos personales: solamente recompensas desbloqueadas.
+function ui.personalFrameSelectors(panel,unit,refresh)
+    if not panel.frameMenu then
+        local function label(text,x,y)
+            local f=panel:CreateFontString(nil,"OVERLAY","GameFontNormal")
+            f:SetPoint("TOPLEFT",x,y) f:SetText(text)
+            return f
+        end
+        label("Marco personal",12,-12)
+        label("Acabado",12,-82)
+        local function menu(y)
+            local f=CreateFrame("Frame",nil,panel,"UIDropDownMenuTemplate")
+            f:SetPoint("TOPLEFT",0,y)
+            UIDropDownMenu_SetWidth(f,260)
+            return f
+        end
+        panel.frameMenu=menu(-30)
+        panel.finishMenu=menu(-100)
+        panel.preview=panel:CreateTexture(nil,"ARTWORK")
+        panel.preview:SetPoint("TOPLEFT",350,-12)
+        panel.status=panel:CreateFontString(nil,"OVERLAY","GameFontHighlight")
+        panel.status:SetPoint("TOPLEFT",350,-148)
+    end
+    local style=crestStyle(unit)
+    local tier=playerTier()
+    local emblem,color=resolveCrest(unit,style)
+    local function choose(e,c)
+        style.emblem,style.color=e,c
+        ui.applyCrests() refresh()
+    end
+    UIDropDownMenu_Initialize(panel.frameMenu,function(_,level)
+        local info=UIDropDownMenu_CreateInfo()
+        info.text="Automático según rango"
+        info.checked=style.emblem==automatic
+        info.func=function() choose(automatic,1) end
+        UIDropDownMenu_AddButton(info,level)
+        for i=1,tier do
+            local e=i
+            local item=UIDropDownMenu_CreateInfo()
+            item.text=motifs[e] item.checked=style.emblem==e
+            item.func=function() choose(e,color) end
+            UIDropDownMenu_AddButton(item,level)
+        end
+    end)
+    UIDropDownMenu_SetText(panel.frameMenu,style.emblem==automatic and "Automático según rango" or (motifs[emblem] or "Sin marco disponible"))
+    UIDropDownMenu_Initialize(panel.finishMenu,function(_,level)
+        for i,goal in ipairs(goals) do
+            if availableColor(i) then
+                local c=i
+                local info=UIDropDownMenu_CreateInfo()
+                info.text=goal[1] info.checked=color==c
+                info.func=function() if emblem>0 then choose(emblem,c) end end
+                UIDropDownMenu_AddButton(info,level)
+            end
+        end
+    end)
+    UIDropDownMenu_SetText(panel.finishMenu,crestColors[color][1])
+    if emblem>0 then
+        panel.preview:SetTexture(frameFile(emblem,color))
+        panel.preview:SetSize(120*geometry[emblem][1]/geometry[emblem][2],120)
+        panel.preview:Show()
+        panel.status:SetText(motifs[emblem].." · "..crestColors[color][1])
+    else
+        panel.preview:Hide()
+        panel.status:SetText("Sin marco desbloqueado")
+    end
+end
